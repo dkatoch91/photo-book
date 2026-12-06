@@ -58,4 +58,36 @@ describe('calculateLayout', () => {
       expect(640 - (last.y + last.height)).toBe(10);
     });
   });
+
+  describe('when the gap is too large', () => {
+    const fourPhotos = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
+
+    it('throws when photo width would be negative', () => {
+      expect(() => calculateLayout(fourPhotos, 300, 600, 2, 101)).toThrow(
+        'Gap of 101px is too large: photos would be -1.5px wide and 148.5px tall.',
+      );
+    });
+
+    it('throws at the exact boundary where photo width becomes zero', () => {
+      expect(() => calculateLayout(fourPhotos, 300, 600, 2, 100)).toThrow(
+        'Gap of 100px is too large: photos would be 0px wide and 150px tall.',
+      );
+    });
+
+    it('throws at the exact boundary where photo height becomes zero', () => {
+      expect(() => calculateLayout(fourPhotos, 600, 300, 2, 100)).toThrow(
+        'Gap of 100px is too large: photos would be 150px wide and 0px tall.',
+      );
+    });
+
+    it('still lays out photos just below the boundary', () => {
+      const result = calculateLayout(fourPhotos, 300, 600, 2, 99);
+
+      expect(result[0]).toEqual({ id: 'a', x: 99, y: 99, width: 1.5, height: 151.5 });
+    });
+
+    it('returns an empty layout for no photos, whatever the gap', () => {
+      expect(calculateLayout([], 300, 600, 2, 1000)).toEqual([]);
+    });
+  });
 });

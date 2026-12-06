@@ -11,6 +11,15 @@ function cellSize(pageSize: number, count: number, gap: number): number {
   return (pageSize - gap * (count + 1)) / count;
 }
 
+function assertGapFits(gap: number, cellWidth: number, cellHeight: number): void {
+  if (cellWidth <= 0 || cellHeight <= 0) {
+    throw new Error(
+      `Gap of ${gap}px is too large: photos would be ${cellWidth}px wide and ${cellHeight}px tall. ` +
+        'Use a smaller gap, fewer columns, or a larger page.',
+    );
+  }
+}
+
 export function calculateLayout(
   photos: Photo[],
   pageWidth: number,
@@ -18,9 +27,15 @@ export function calculateLayout(
   columns: number,
   gap = 0,
 ): Placement[] {
+  if (photos.length === 0) {
+    return [];
+  }
+
   const rows = Math.ceil(photos.length / columns);
   const cellWidth = cellSize(pageWidth, columns, gap);
   const cellHeight = cellSize(pageHeight, rows, gap);
+  assertGapFits(gap, cellWidth, cellHeight);
+
   const columnStep = cellWidth + gap;
   const rowStep = cellHeight + gap;
 
