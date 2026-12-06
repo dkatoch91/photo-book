@@ -12,7 +12,7 @@ function App() {
   const photos: Photo[] = Array.from({ length: photoCount }, (_, i) => ({
     id: String(i + 1),
   }));
-  const placements = calculateLayout(photos, PAGE_WIDTH, PAGE_HEIGHT, columns);
+  const placements = calculateLayout(photos, PAGE_WIDTH, PAGE_HEIGHT, columns, 10);
 
   return (
     <div style={{ padding: 24 }}>
