@@ -7,6 +7,10 @@ const PAGE_WIDTH = 480;
 const PAGE_HEIGHT = 360;
 const GAP_STEP = 10;
 
+function photoUrl(id: string): string {
+  return `https://picsum.photos/seed/${id}/600/400`;
+}
+
 type LayoutResult =
   | { placements: Placement[]; error: null }
   | { placements: []; error: string };
@@ -28,9 +32,10 @@ function App() {
   const [columns, setColumns] = useState(2);
   const [gap, setGap] = useState(10);
 
-  const photos: Photo[] = Array.from({ length: photoCount }, (_, i) => ({
-    id: String(i + 1),
-  }));
+  const photos: Photo[] = Array.from({ length: photoCount }, (_, i) => {
+    const id = String(i + 1);
+    return { id, url: photoUrl(id) };
+  });
   const { placements, error } = tryCalculateLayout(photos, columns, gap);
 
   return (

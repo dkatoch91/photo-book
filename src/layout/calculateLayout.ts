@@ -1,6 +1,5 @@
-export type Photo = { id: string };
-export type Placement = {
-  id: string;
+export type Photo = { id: string; url?: string };
+export type Placement = Photo & {
   x: number;
   y: number;
   width: number;
@@ -48,7 +47,7 @@ export function calculateLayout(
     const rowOffset = ((columns - photosInRow) * columnStep) / 2;
 
     return {
-      id: photo.id,
+      ...photo,
       x: gap + rowOffset + column * columnStep,
       y: gap + row * rowStep,
       width: cellWidth,
