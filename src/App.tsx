@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { calculateLayout } from './layout/calculateLayout';
 import type { Photo, Placement } from './layout/calculateLayout';
+import PageCanvas from './PageCanvas';
 
 const PAGE_WIDTH = 480;
 const PAGE_HEIGHT = 360;
@@ -56,41 +57,7 @@ function App() {
 
       {error && <p style={{ color: 'red' }}>{error}</p>}
 
-      <div
-        style={{
-          position: 'relative',
-          width: PAGE_WIDTH,
-          height: PAGE_HEIGHT,
-          background: '#f3f3f3',
-          border: '2px solid #333',
-        }}
-      >
-        {placements.map((p) => (
-          <div
-            key={p.id}
-            style={{
-              position: 'absolute',
-              left: p.x,
-              top: p.y,
-              width: p.width,
-              height: p.height,
-              boxSizing: 'border-box',
-              border: '2px solid white',
-              background: `hsl(${Number(p.id) * 47}, 60%, 60%)`,
-              color: 'white',
-              fontSize: 24,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            {p.id}
-            <span style={{ fontSize: 11, marginLeft: 8 }}>
-              x:{Math.round(p.x)} y:{Math.round(p.y)}
-            </span>
-          </div>
-        ))}
-      </div>
+      <PageCanvas placements={placements} pageWidth={PAGE_WIDTH} pageHeight={PAGE_HEIGHT} />
     </div>
   );
 }
