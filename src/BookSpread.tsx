@@ -1,0 +1,100 @@
+import { useEffect, useRef } from 'react';
+import type { Placement } from './layout/calculateLayout';
+import type { PexelsPhoto } from './photos/usePexelsPhotos';
+import PageCanvas from './PageCanvas';
+import type { FoldSide } from './PageCanvas';
+import type { PageCaption } from './drawCaption';
+import type { PageStyle } from './pageStyle';
+
+export type BookPage = { pageIndex: number; placements: Placement<PexelsPhoto>[] };
+
+type BookSpreadProps = {
+  spreadIndex: number;
+  left: BookPage | null;
+  right: BookPage | null;
+  pageWidth: number;
+  pageHeight: number;
+  pageStyle: PageStyle;
+  captions: Record<string, PageCaption>;
+  onRetryCaption: (photoId: string) => void;
+  onSelect: (pageIndex: number, index: number) => void;
+  onReorder: (pageIndex: number, fromIndex: number, toIndex: number) => void;
+};
+
+const SLIDE_DURATION_MS = 250;
+const SLIDE_DISTANCE = 60;
+
+function prefersReducedMotion(): boolean {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function useSlideOnChange(spreadIndex: number) {
+  const bookRef = useRef<HTMLDivElement>(null);
+  const previousIndexRef = useRef(spreadIndex);
+
+  useEffect(() => {
+    const previousIndex = previousIndexRef.current;
+    previousIndexRef.current = spreadIndex;
+    const book = bookRef.current;
+    if (!book || previousIndex === spreadIndex || prefersReducedMotion()) {
+      return;
+    }
+    const startX = spreadIndex > previousIndex ? SLIDE_DISTANCE : -SLIDE_DISTANCE;
+    book.animate(
+      [
+        { transform: `translateX(${startX}px)`, opacity: 0.3 },
+        { transform: 'translateX(0)', opacity: 1 },
+      ],
+      { duration: SLIDE_DURATION_MS, easing: 'ease-out' },
+    );
+  }, [spreadIndex]);
+
+  return bookRef;
+}
+
+function BookSpread({
+  spreadIndex,
+  left,
+  right,
+  pageWidth,
+  pageHeight,
+  pageStyle,
+  captions,
+  onRetryCaption,
+  onSelect,
+  onReorder,
+}: BookSpreadProps) {
+  const bookRef = useSlideOnChange(spreadIndex);
+
+  const renderPage = (page: BookPage | null, foldSide: FoldSide) => (
+    <PageCanvas
+      key={page ? `page-${page.pageIndex}` : `blank-${foldSide}`}
+      placements={page?.placements ?? []}
+      pageWidth={pageWidth}
+      pageHeight={pageHeight}
+      foldSide={foldSide}
+      pageStyle={pageStyle}
+      captions={captions}
+      onRetryCaption={onRetryCaption}
+      onSelect={(index) => page && onSelect(page.pageIndex, index)}
+      onReorder={(fromIndex, toIndex) => page && onReorder(page.pageIndex, fromIndex, toIndex)}
+    />
+  );
+
+  return (
+    <div
+      ref={bookRef}
+      style={{
+        display: 'inline-flex',
+        borderRadius: 3,
+        overflow: 'hidden',
+        boxShadow: '0 12px 32px rgba(40, 30, 15, 0.28), 0 2px 6px rgba(40, 30, 15, 0.18)',
+      }}
+    >
+      {renderPage(left, 'right')}
+      {renderPage(right, 'left')}
+    </div>
+  );
+}
+
+export default BookSpread;

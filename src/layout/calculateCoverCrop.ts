@@ -11,14 +11,15 @@ export function calculateCoverCrop(
   boxWidth: number,
   boxHeight: number,
 ): CoverCrop {
-  const scale = Math.max(boxWidth / imageWidth, boxHeight / imageHeight);
-  const sWidth = boxWidth / scale;
-  const sHeight = boxHeight / scale;
+  const boxAspect = boxWidth / boxHeight;
+  const imageIsWiderThanBox = imageWidth / imageHeight > boxAspect;
 
-  return {
-    sx: (imageWidth - sWidth) / 2,
-    sy: (imageHeight - sHeight) / 2,
-    sWidth,
-    sHeight,
-  };
+  // Use the matching side of the image exactly, so rounding never puts the crop outside it.
+  if (imageIsWiderThanBox) {
+    const sWidth = imageHeight * boxAspect;
+    return { sx: (imageWidth - sWidth) / 2, sy: 0, sWidth, sHeight: imageHeight };
+  }
+
+  const sHeight = imageWidth / boxAspect;
+  return { sx: 0, sy: (imageHeight - sHeight) / 2, sWidth: imageWidth, sHeight };
 }

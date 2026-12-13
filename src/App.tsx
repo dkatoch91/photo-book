@@ -1,24 +1,37 @@
-import { useState } from 'react';
-import { calculateLayout } from './layout/calculateLayout';
-import type { Photo, Placement } from './layout/calculateLayout';
-import PageCanvas from './PageCanvas';
+import { useCallback, useEffect, useState } from 'react';
+import type { Placement } from './layout/calculateLayout';
+import { LAYOUT_TEMPLATES, TEMPLATE_NAMES, isTemplateName } from './layout/templates/layoutTemplates';
+import type { TemplateName } from './layout/templates/layoutTemplates';
+import PageStylePanel from './PageStylePanel';
+import { DEFAULT_PAGE_STYLE } from './pageStyle';
+import { reorder } from './layout/reorder';
+import { paginate } from './layout/paginate';
+import { countSpreads, getSpread, spreadLabel } from './layout/getSpread';
+import BookSpread from './BookSpread';
+import type { BookPage } from './BookSpread';
+import PhotoOverlay from './PhotoOverlay';
+import type { PageCaption } from './drawCaption';
+import { useCaptions } from './captions/useCaptions';
+import type { CaptionEntry } from './captions/useCaptions';
+import { useCaptionEdits } from './captions/useCaptionEdits';
+import { DEFAULT_TONE } from './captions/tones';
+import { usePexelsPhotos } from './photos/usePexelsPhotos';
+import type { PexelsPhoto } from './photos/usePexelsPhotos';
 
-const PAGE_WIDTH = 480;
-const PAGE_HEIGHT = 360;
+const PAGE_WIDTH = 400;
+const PAGE_HEIGHT = 520;
 const GAP_STEP = 10;
-
-function photoUrl(id: string): string {
-  return `https://picsum.photos/seed/${id}/600/400`;
-}
+const INITIAL_PER_PAGE = 4;
+const MAX_PER_PAGE = 12;
 
 type LayoutResult =
-  | { placements: Placement[]; error: null }
+  | { placements: Placement<PexelsPhoto>[]; error: null }
   | { placements: []; error: string };
 
-function tryCalculateLayout(photos: Photo[], columns: number, gap: number): LayoutResult {
+function tryLayout(template: TemplateName, photos: PexelsPhoto[], columns: number, gap: number): LayoutResult {
   try {
     return {
-      placements: calculateLayout(photos, PAGE_WIDTH, PAGE_HEIGHT, columns, gap),
+      placements: LAYOUT_TEMPLATES[template](photos, PAGE_WIDTH, PAGE_HEIGHT, { columns, gap }),
       error: null,
     };
   } catch (error: unknown) {
@@ -27,31 +40,128 @@ function tryCalculateLayout(photos: Photo[], columns: number, gap: number): Layo
   }
 }
 
+function templateLabel(name: TemplateName): string {
+  return name[0].toUpperCase() + name.slice(1);
+}
+
+function toPageCaption(edited: string | undefined, entry: CaptionEntry | undefined): PageCaption {
+  if (edited !== undefined) {
+    return { status: 'done', text: edited };
+  }
+  if (entry?.status === 'done') {
+    return { status: 'done', text: entry.text };
+  }
+  return entry?.status === 'error' ? { status: 'error' } : { status: 'loading' };
+}
+
 function App() {
-  const [photoCount, setPhotoCount] = useState(4);
+  const photoState = usePexelsPhotos();
+  const [perPage, setPerPage] = useState(INITIAL_PER_PAGE);
   const [columns, setColumns] = useState(2);
   const [gap, setGap] = useState(10);
+  const [template, setTemplate] = useState<TemplateName>('grid');
+  const [pageStyle, setPageStyle] = useState(DEFAULT_PAGE_STYLE);
+  const [reorderedPhotos, setReorderedPhotos] = useState<PexelsPhoto[] | null>(null);
+  const [spreadIndex, setSpreadIndex] = useState(0);
+  const [selectedPhoto, setSelectedPhoto] = useState<PexelsPhoto | null>(null);
+  const closeOverlay = useCallback(() => setSelectedPhoto(null), []);
+  const { entries, ensureCaptions, loadCaption } = useCaptions();
+  const { edits, saveEdit, discardEdit } = useCaptionEdits();
 
-  const photos: Photo[] = Array.from({ length: photoCount }, (_, i) => {
-    const id = String(i + 1);
-    return { id, url: photoUrl(id) };
-  });
-  const { placements, error } = tryCalculateLayout(photos, columns, gap);
+  const loadedPhotos = photoState.status === 'done' ? photoState.photos : [];
+  const allPhotos = reorderedPhotos ?? loadedPhotos;
+  const pages = paginate(allPhotos, perPage);
+  const spreadCount = countSpreads(pages.length);
+  const currentSpread = Math.min(spreadIndex, Math.max(0, spreadCount - 1));
+  const spread = getSpread(pages, currentSpread);
+  const canGoBack = currentSpread > 0;
+  const canGoForward = currentSpread < spreadCount - 1;
+
+  const layouts = spread
+    ? [
+        { pageIndex: spread.leftPageIndex, ...tryLayout(template, spread.left, columns, gap) },
+        ...(spread.rightPageIndex === null
+          ? []
+          : [{ pageIndex: spread.rightPageIndex, ...tryLayout(template, spread.right, columns, gap) }]),
+      ]
+    : [];
+  const error = layouts.find((layout) => layout.error)?.error ?? null;
+  const [left = null, right = null]: (BookPage | null)[] = layouts;
+
+  const visiblePhotoIds = layouts.flatMap((layout) => layout.placements.map((placement) => placement.id));
+  const visiblePhotoKey = visiblePhotoIds.join(',');
+  const pageCaptions = Object.fromEntries(
+    visiblePhotoIds.map((id) => [id, toPageCaption(edits[id], entries[id])]),
+  );
+  const toneOf = (photoId: string) => entries[photoId]?.tone ?? DEFAULT_TONE;
+  const retryCaption = (photoId: string) => loadCaption(photoId, toneOf(photoId), false);
+
+  useEffect(() => {
+    if (visiblePhotoKey) {
+      ensureCaptions(visiblePhotoKey.split(','));
+    }
+  }, [visiblePhotoKey, ensureCaptions]);
+
+  const globalIndex = (pageIndex: number, index: number) => pageIndex * perPage + index;
+  const selectPhoto = (pageIndex: number, index: number) =>
+    setSelectedPhoto(allPhotos[globalIndex(pageIndex, index)] ?? null);
+  const swapPhotos = (pageIndex: number, fromIndex: number, toIndex: number) =>
+    setReorderedPhotos(reorder(allPhotos, globalIndex(pageIndex, fromIndex), globalIndex(pageIndex, toIndex)));
+
+  useEffect(() => {
+    if (selectedPhoto) {
+      return;
+    }
+    const turnPageWithArrows = (event: KeyboardEvent) => {
+      if (event.key === 'ArrowLeft' && currentSpread > 0) {
+        setSpreadIndex(currentSpread - 1);
+      } else if (event.key === 'ArrowRight' && currentSpread < spreadCount - 1) {
+        setSpreadIndex(currentSpread + 1);
+      }
+    };
+    window.addEventListener('keydown', turnPageWithArrows);
+    return () => window.removeEventListener('keydown', turnPageWithArrows);
+  }, [selectedPhoto, currentSpread, spreadCount]);
 
   return (
     <div style={{ padding: 24 }}>
       <h1>Photo Book Layout</h1>
 
       <div style={{ display: 'flex', gap: 24, marginBottom: 16 }}>
+        <label>
+          Template{' '}
+          <select
+            value={template}
+            onChange={(event) => {
+              if (isTemplateName(event.target.value)) {
+                setTemplate(event.target.value);
+              }
+            }}
+          >
+            {TEMPLATE_NAMES.map((name) => (
+              <option key={name} value={name}>
+                {templateLabel(name)}
+              </option>
+            ))}
+          </select>
+        </label>
         <div>
-          Photos: {photoCount}{' '}
-          <button onClick={() => setPhotoCount((n) => Math.max(1, n - 1))}>-</button>
-          <button onClick={() => setPhotoCount((n) => n + 1)}>+</button>
+          Photos per page: {perPage}{' '}
+          <button onClick={() => setPerPage((n) => Math.max(1, n - 1))} disabled={perPage <= 1}>
+            -
+          </button>
+          <button onClick={() => setPerPage((n) => Math.min(MAX_PER_PAGE, n + 1))} disabled={perPage >= MAX_PER_PAGE}>
+            +
+          </button>
         </div>
-        <div>
+        <div title={template === 'grid' ? undefined : 'Only the grid template uses columns'}>
           Columns: {columns}{' '}
-          <button onClick={() => setColumns((n) => Math.max(1, n - 1))}>-</button>
-          <button onClick={() => setColumns((n) => n + 1)}>+</button>
+          <button onClick={() => setColumns((n) => Math.max(1, n - 1))} disabled={template !== 'grid'}>
+            -
+          </button>
+          <button onClick={() => setColumns((n) => n + 1)} disabled={template !== 'grid'}>
+            +
+          </button>
         </div>
         <div>
           Gap: {gap}{' '}
@@ -60,9 +170,50 @@ function App() {
         </div>
       </div>
 
+      <PageStylePanel style={pageStyle} onChange={setPageStyle} />
+
+      {photoState.status === 'loading' && <p>Loading photos…</p>}
       {error && <p style={{ color: 'red' }}>{error}</p>}
 
-      <PageCanvas placements={placements} pageWidth={PAGE_WIDTH} pageHeight={PAGE_HEIGHT} />
+      <BookSpread
+        spreadIndex={currentSpread}
+        left={left}
+        right={right}
+        pageWidth={PAGE_WIDTH}
+        pageHeight={PAGE_HEIGHT}
+        pageStyle={pageStyle}
+        captions={pageCaptions}
+        onRetryCaption={retryCaption}
+        onSelect={selectPhoto}
+        onReorder={swapPhotos}
+      />
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginTop: 16 }}>
+        <button onClick={() => setSpreadIndex(currentSpread - 1)} disabled={!canGoBack}>
+          ← Previous
+        </button>
+        <span aria-live="polite">{spread ? spreadLabel(spread, pages.length) : ''}</span>
+        <button onClick={() => setSpreadIndex(currentSpread + 1)} disabled={!canGoForward}>
+          Next →
+        </button>
+      </div>
+
+      {selectedPhoto && (
+        <PhotoOverlay
+          photo={selectedPhoto}
+          caption={entries[selectedPhoto.id]}
+          editedCaption={edits[selectedPhoto.id]}
+          onSaveEdit={(text) => saveEdit(selectedPhoto.id, text)}
+          onChangeTone={(tone) => loadCaption(selectedPhoto.id, tone, false)}
+          onRegenerate={() => {
+            discardEdit(selectedPhoto.id);
+            loadCaption(selectedPhoto.id, toneOf(selectedPhoto.id), true);
+          }}
+          onClose={closeOverlay}
+        />
+      )}
+
+      <footer style={{ marginTop: 16, fontSize: 14, color: '#666' }}>Photos from Pexels</footer>
     </div>
   );
 }

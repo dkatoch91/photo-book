@@ -1,0 +1,58 @@
+import { describe, it, expect } from 'vitest';
+import { countSpreads, getSpread, spreadLabel } from './getSpread';
+
+const fourPages = [['a'], ['b'], ['c'], ['d']];
+const threePages = [['a'], ['b'], ['c']];
+
+describe('countSpreads', () => {
+  it.each([
+    [0, 0],
+    [1, 1],
+    [2, 1],
+    [3, 2],
+    [4, 2],
+  ])('%i pages make %i spreads', (pageCount, expected) => {
+    expect(countSpreads(pageCount)).toBe(expected);
+  });
+});
+
+describe('getSpread', () => {
+  it('returns the first two pages for spread 0', () => {
+    expect(getSpread(fourPages, 0)).toEqual({ left: ['a'], right: ['b'], leftPageIndex: 0, rightPageIndex: 1 });
+  });
+
+  it('returns the next two pages for spread 1', () => {
+    expect(getSpread(fourPages, 1)).toEqual({ left: ['c'], right: ['d'], leftPageIndex: 2, rightPageIndex: 3 });
+  });
+
+  it('leaves the right page empty on a last spread with one page', () => {
+    expect(getSpread(threePages, 1)).toEqual({ left: ['c'], right: [], leftPageIndex: 2, rightPageIndex: null });
+  });
+
+  it('returns a single page as a left page with an empty right page', () => {
+    expect(getSpread([['a', 'b']], 0)).toEqual({ left: ['a', 'b'], right: [], leftPageIndex: 0, rightPageIndex: null });
+  });
+
+  it.each([
+    ['a negative index', -1],
+    ['an index past the last spread', 2],
+    ['a fractional index', 0.5],
+    ['NaN', Number.NaN],
+  ])('returns null for %s', (_, spreadIndex) => {
+    expect(getSpread(fourPages, spreadIndex)).toBeNull();
+  });
+
+  it('returns null when there are no pages', () => {
+    expect(getSpread([], 0)).toBeNull();
+  });
+});
+
+describe('spreadLabel', () => {
+  it('names both pages of a full spread', () => {
+    expect(spreadLabel({ leftPageIndex: 2, rightPageIndex: 3 }, 12)).toBe('Pages 3-4 of 12');
+  });
+
+  it('names a single page on a last spread', () => {
+    expect(spreadLabel({ leftPageIndex: 2, rightPageIndex: null }, 3)).toBe('Page 3 of 3');
+  });
+});
