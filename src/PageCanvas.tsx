@@ -10,6 +10,7 @@ import type { PexelsPhoto } from './photos/usePexelsPhotos';
 import { drawPaper } from './drawPaper';
 import type { PageStyle } from './pageStyle';
 import { prefersReducedMotion } from './prefersReducedMotion';
+import { photoButtonLabel } from './pageDescription';
 
 type PhotoPlacement = Placement<PexelsPhoto>;
 type LaidOutPhoto = PhotoPlacement & { captionBox: Box; maxLines: number };
@@ -22,6 +23,7 @@ type PageCanvasProps = {
   pageHeight: number;
   foldSide: FoldSide;
   pageStyle: PageStyle;
+  description: string;
   captions: Record<string, PageCaption>;
   onRetryCaption: (photoId: string) => void;
   onSelect: (index: number) => void;
@@ -203,6 +205,17 @@ function percentOf(value: number, total: number): string {
   return `${(value / total) * 100}%`;
 }
 
+function boxPosition(box: Box, pageWidth: number, pageHeight: number) {
+  return {
+    position: 'absolute',
+    left: percentOf(box.x, pageWidth),
+    top: percentOf(box.y, pageHeight),
+    width: percentOf(box.width, pageWidth),
+    height: percentOf(box.height, pageHeight),
+    pointerEvents: 'none',
+  } as const;
+}
+
 function movedPastThreshold(start: Point, pointer: Point): boolean {
   return Math.hypot(pointer.x - start.x, pointer.y - start.y) > DRAG_THRESHOLD;
 }
@@ -213,6 +226,7 @@ function PageCanvas({
   pageHeight,
   foldSide,
   pageStyle,
+  description,
   captions,
   onRetryCaption,
   onSelect,
@@ -323,6 +337,8 @@ function PageCanvas({
     <div style={{ position: 'relative' }}>
       <canvas
         ref={canvasRef}
+        role="img"
+        aria-label={description}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -335,21 +351,32 @@ function PageCanvas({
           touchAction: 'none',
         }}
       />
-      {laidOut.map(({ id, x, y, width, height }) => (
-        <span
-          key={id}
-          ref={(element) => registerPhotoElement(id, element)}
-          aria-hidden="true"
-          style={{
-            position: 'absolute',
-            left: percentOf(x, pageWidth),
-            top: percentOf(y, pageHeight),
-            width: percentOf(width, pageWidth),
-            height: percentOf(height, pageHeight),
-            pointerEvents: 'none',
-          }}
-        />
-      ))}
+      {laidOut.map((photo, index) => {
+        const caption = captionOf(captions, photo.id);
+        return (
+          <button
+            key={photo.id}
+            type="button"
+            className="hit-target"
+            ref={(element) => registerPhotoElement(photo.id, element)}
+            aria-label={photoButtonLabel(index, laidOut.length, caption.status === 'done' ? caption.text : null)}
+            onClick={() => onSelect(index)}
+            style={boxPosition(photo, pageWidth, pageHeight)}
+          />
+        );
+      })}
+      {laidOut
+        .filter(({ id, maxLines }) => maxLines > 0 && captionOf(captions, id).status === 'error')
+        .map(({ id, captionBox }) => (
+          <button
+            key={`retry-${id}`}
+            type="button"
+            className="hit-target"
+            aria-label="Retry caption"
+            onClick={() => onRetryCaption(id)}
+            style={boxPosition(captionBox, pageWidth, pageHeight)}
+          />
+        ))}
     </div>
   );
 }

@@ -35,3 +35,7 @@ export function spreadLabel(
     ? `Page ${leftPageIndex + 1} of ${pageCount}`
     : `Pages ${leftPageIndex + 1}-${rightPageIndex + 1} of ${pageCount}`;
 }
+
+export function spreadIndexOfPhoto(photoIndex: number, perPage: number): number {
+  return Math.floor(Math.floor(photoIndex / perPage) / PAGES_PER_SPREAD);
+}

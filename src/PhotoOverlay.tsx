@@ -8,6 +8,7 @@ import { flipTransform, toCssTransform } from './layout/flipTransform';
 import type { Rect } from './layout/flipTransform';
 import { prefersReducedMotion } from './prefersReducedMotion';
 import type { PexelsPhoto } from './photos/usePexelsPhotos';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 
 type PhotoOverlayProps = {
   photo: PexelsPhoto;
@@ -17,6 +18,8 @@ type PhotoOverlayProps = {
   onChangeTone: (tone: Tone) => void;
   onRegenerate: () => void;
   getOriginRect: () => Rect | null;
+  onPrevious: (() => void) | null;
+  onNext: (() => void) | null;
   onClose: () => void;
 };
 
@@ -28,6 +31,31 @@ function captionText(caption: CaptionEntry | undefined): string {
     return 'Writing a caption…';
   }
   return caption.status === 'done' ? caption.text : caption.message;
+}
+
+const FOCUSABLE = 'button:not(:disabled), a[href], select:not(:disabled), input:not(:disabled)';
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && target.matches('input, select, textarea');
+}
+
+function keepFocusInside(event: ReactKeyboardEvent<HTMLDivElement>): void {
+  if (event.key !== 'Tab') {
+    return;
+  }
+  const focusable = [...event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)];
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (!first || !last) {
+    return;
+  }
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
 }
 
 function toneLabel(tone: Tone): string {
@@ -42,6 +70,8 @@ function PhotoOverlay({
   onChangeTone,
   onRegenerate,
   getOriginRect,
+  onPrevious,
+  onNext,
   onClose,
 }: PhotoOverlayProps) {
   const imageRef = useRef<HTMLImageElement>(null);
@@ -90,19 +120,25 @@ function PhotoOverlay({
     image.animate([{ transform: 'none' }, { transform: endTransform }], timing).finished.then(onClose, onClose);
   };
 
-  const closeOnEscape = useEffectEvent((event: KeyboardEvent) => {
+  const handleKey = useEffectEvent((event: KeyboardEvent) => {
     if (event.key === 'Escape') {
       requestClose();
+    } else if (!isTypingTarget(event.target) && event.key === 'ArrowLeft') {
+      onPrevious?.();
+    } else if (!isTypingTarget(event.target) && event.key === 'ArrowRight') {
+      onNext?.();
     }
   });
 
   useEffect(() => {
-    const listener = (event: KeyboardEvent) => closeOnEscape(event);
+    const listener = (event: KeyboardEvent) => handleKey(event);
     window.addEventListener('keydown', listener);
     return () => window.removeEventListener('keydown', listener);
   }, []);
 
-  const [editing, setEditing] = useState(false);
+  const [editingPhotoId, setEditingPhotoId] = useState<string | null>(null);
+  const editing = editingPhotoId === photo.id;
+  const setEditing = (isEditing: boolean) => setEditingPhotoId(isEditing ? photo.id : null);
   const alt = `Pexels photo ${photo.id}`;
   const isLoading = caption === undefined || caption.status === 'loading';
   const generatedCaption = caption?.status === 'done' ? caption.text : '';
@@ -122,6 +158,7 @@ function PhotoOverlay({
       role="dialog"
       aria-modal="true"
       aria-label={alt}
+      onKeyDown={keepFocusInside}
       style={{
         position: 'fixed',
         inset: 0,
@@ -190,7 +227,10 @@ function PhotoOverlay({
             View this photo on Pexels
           </a>
         </p>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8, alignItems: 'center' }}>
+          <button onClick={onPrevious ?? undefined} disabled={!onPrevious} aria-label="Previous photo">
+            ‹
+          </button>
           <label title={editedCaption ? 'Regenerate to choose a tone again' : undefined}>
             Tone{' '}
             <select
@@ -216,7 +256,10 @@ function PhotoOverlay({
           <button onClick={regenerate} disabled={isLoading}>
             Regenerate
           </button>
-          <button autoFocus={!editing} onClick={requestClose}>
+          <button onClick={onNext ?? undefined} disabled={!onNext} aria-label="Next photo">
+            ›
+          </button>
+          <button autoFocus={!editing} onClick={requestClose} aria-label="Close photo">
             Close
           </button>
         </div>

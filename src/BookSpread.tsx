@@ -6,8 +6,9 @@ import type { FoldSide } from './PageCanvas';
 import type { PageCaption } from './drawCaption';
 import type { PageStyle } from './pageStyle';
 import { prefersReducedMotion } from './prefersReducedMotion';
+import { describePage } from './pageDescription';
 
-export type BookPage = { pageIndex: number; placements: Placement<PexelsPhoto>[] };
+export type BookPage = { pageIndex: number; placements: Placement<PexelsPhoto>[]; description: string };
 
 type BookSpreadProps = {
   spreadIndex: number;
@@ -73,6 +74,7 @@ function BookSpread({
       pageHeight={pageHeight}
       foldSide={foldSide}
       pageStyle={pageStyle}
+      description={page?.description ?? describePage(null)}
       captions={captions}
       onRetryCaption={onRetryCaption}
       onSelect={(index) => page && onSelect(page.pageIndex, index)}

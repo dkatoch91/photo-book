@@ -6,7 +6,8 @@ import PageStylePanel from './PageStylePanel';
 import { DEFAULT_PAGE_STYLE } from './pageStyle';
 import { reorder } from './layout/reorder';
 import { paginate } from './layout/paginate';
-import { countSpreads, getSpread, spreadLabel } from './layout/getSpread';
+import { countSpreads, getSpread, spreadIndexOfPhoto, spreadLabel } from './layout/getSpread';
+import { describePage } from './pageDescription';
 import BookSpread from './BookSpread';
 import type { BookPage } from './BookSpread';
 import PhotoOverlay from './PhotoOverlay';
@@ -64,7 +65,6 @@ function App() {
   const [reorderedPhotos, setReorderedPhotos] = useState<PexelsPhoto[] | null>(null);
   const [spreadIndex, setSpreadIndex] = useState(0);
   const [selectedPhoto, setSelectedPhoto] = useState<PexelsPhoto | null>(null);
-  const closeOverlay = useCallback(() => setSelectedPhoto(null), []);
   const photoElementsRef = useRef(new Map<string, HTMLElement>());
   const registerPhotoElement = useCallback((photoId: string, element: HTMLElement | null) => {
     if (element) {
@@ -86,12 +86,15 @@ function App() {
   const canGoBack = currentSpread > 0;
   const canGoForward = currentSpread < spreadCount - 1;
 
+  const layOutPage = (pageIndex: number, photos: PexelsPhoto[]) => ({
+    pageIndex,
+    description: describePage({ pageNumber: pageIndex + 1, pageCount: pages.length, photoCount: photos.length, template }),
+    ...tryLayout(template, photos, columns, gap),
+  });
   const layouts = spread
     ? [
-        { pageIndex: spread.leftPageIndex, ...tryLayout(template, spread.left, columns, gap) },
-        ...(spread.rightPageIndex === null
-          ? []
-          : [{ pageIndex: spread.rightPageIndex, ...tryLayout(template, spread.right, columns, gap) }]),
+        layOutPage(spread.leftPageIndex, spread.left),
+        ...(spread.rightPageIndex === null ? [] : [layOutPage(spread.rightPageIndex, spread.right)]),
       ]
     : [];
   const error = layouts.find((layout) => layout.error)?.error ?? null;
@@ -116,6 +119,22 @@ function App() {
     setSelectedPhoto(allPhotos[globalIndex(pageIndex, index)] ?? null);
   const swapPhotos = (pageIndex: number, fromIndex: number, toIndex: number) =>
     setReorderedPhotos(reorder(allPhotos, globalIndex(pageIndex, fromIndex), globalIndex(pageIndex, toIndex)));
+
+  const selectedIndex = selectedPhoto ? allPhotos.findIndex((photo) => photo.id === selectedPhoto.id) : -1;
+  const showPhotoAt = (index: number) => {
+    const photo = allPhotos[index];
+    if (photo) {
+      setSelectedPhoto(photo);
+      setSpreadIndex(spreadIndexOfPhoto(index, perPage));
+    }
+  };
+  const closeOverlay = () => {
+    const photoId = selectedPhoto?.id;
+    setSelectedPhoto(null);
+    if (photoId) {
+      photoElementsRef.current.get(photoId)?.focus({ preventScroll: true });
+    }
+  };
 
   useEffect(() => {
     if (selectedPhoto) {
@@ -156,26 +175,42 @@ function App() {
         </label>
         <div>
           Photos per page: {perPage}{' '}
-          <button onClick={() => setPerPage((n) => Math.max(1, n - 1))} disabled={perPage <= 1}>
+          <button
+            onClick={() => setPerPage((n) => Math.max(1, n - 1))}
+            disabled={perPage <= 1}
+            aria-label="Fewer photos per page"
+          >
             -
           </button>
-          <button onClick={() => setPerPage((n) => Math.min(MAX_PER_PAGE, n + 1))} disabled={perPage >= MAX_PER_PAGE}>
+          <button
+            onClick={() => setPerPage((n) => Math.min(MAX_PER_PAGE, n + 1))}
+            disabled={perPage >= MAX_PER_PAGE}
+            aria-label="More photos per page"
+          >
             +
           </button>
         </div>
         <div title={template === 'grid' ? undefined : 'Only the grid template uses columns'}>
           Columns: {columns}{' '}
-          <button onClick={() => setColumns((n) => Math.max(1, n - 1))} disabled={template !== 'grid'}>
+          <button
+            onClick={() => setColumns((n) => Math.max(1, n - 1))}
+            disabled={template !== 'grid'}
+            aria-label="Fewer columns"
+          >
             -
           </button>
-          <button onClick={() => setColumns((n) => n + 1)} disabled={template !== 'grid'}>
+          <button onClick={() => setColumns((n) => n + 1)} disabled={template !== 'grid'} aria-label="More columns">
             +
           </button>
         </div>
         <div>
           Gap: {gap}{' '}
-          <button onClick={() => setGap((n) => Math.max(0, n - GAP_STEP))}>-</button>
-          <button onClick={() => setGap((n) => n + GAP_STEP)}>+</button>
+          <button onClick={() => setGap((n) => Math.max(0, n - GAP_STEP))} aria-label="Smaller gap">
+            -
+          </button>
+          <button onClick={() => setGap((n) => n + GAP_STEP)} aria-label="Larger gap">
+            +
+          </button>
         </div>
       </div>
 
@@ -199,11 +234,11 @@ function App() {
       />
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginTop: 16 }}>
-        <button onClick={() => setSpreadIndex(currentSpread - 1)} disabled={!canGoBack}>
+        <button onClick={() => setSpreadIndex(currentSpread - 1)} disabled={!canGoBack} aria-label="Previous pages">
           ← Previous
         </button>
         <span aria-live="polite">{spread ? spreadLabel(spread, pages.length) : ''}</span>
-        <button onClick={() => setSpreadIndex(currentSpread + 1)} disabled={!canGoForward}>
+        <button onClick={() => setSpreadIndex(currentSpread + 1)} disabled={!canGoForward} aria-label="Next pages">
           Next →
         </button>
       </div>
@@ -220,6 +255,8 @@ function App() {
             loadCaption(selectedPhoto.id, toneOf(selectedPhoto.id), true);
           }}
           getOriginRect={() => photoRectOf(selectedPhoto.id)}
+          onPrevious={selectedIndex > 0 ? () => showPhotoAt(selectedIndex - 1) : null}
+          onNext={selectedIndex >= 0 && selectedIndex < allPhotos.length - 1 ? () => showPhotoAt(selectedIndex + 1) : null}
           onClose={closeOverlay}
         />
       )}

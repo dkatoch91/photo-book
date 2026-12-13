@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { countSpreads, getSpread, spreadLabel } from './getSpread';
+import { countSpreads, getSpread, spreadIndexOfPhoto, spreadLabel } from './getSpread';
 
 const fourPages = [['a'], ['b'], ['c'], ['d']];
 const threePages = [['a'], ['b'], ['c']];
@@ -54,5 +54,21 @@ describe('spreadLabel', () => {
 
   it('names a single page on a last spread', () => {
     expect(spreadLabel({ leftPageIndex: 2, rightPageIndex: null }, 3)).toBe('Page 3 of 3');
+  });
+});
+
+describe('spreadIndexOfPhoto', () => {
+  it.each([
+    [0, 4, 0],
+    [3, 4, 0],
+    [4, 4, 0],
+    [7, 4, 0],
+    [8, 4, 1],
+    [15, 4, 1],
+    [16, 4, 2],
+    [0, 1, 0],
+    [2, 1, 1],
+  ])('photo %i with %i per page is on spread %i', (photoIndex, perPage, expected) => {
+    expect(spreadIndexOfPhoto(photoIndex, perPage)).toBe(expected);
   });
 });
