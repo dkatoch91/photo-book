@@ -8,6 +8,7 @@ import { reorder } from './layout/reorder';
 import { paginate } from './layout/paginate';
 import { countSpreads, getSpread, spreadIndexOfPage, spreadLabel } from './layout/getSpread';
 import { useMediaQuery } from './useMediaQuery';
+import { useTheme } from './theme/useTheme';
 import { describePage } from './pageDescription';
 import BookSpread from './BookSpread';
 import type { BookPage } from './BookSpread';
@@ -68,6 +69,7 @@ function toPageCaption(
 
 function App() {
   const { photos: bookPhotos, retryPhoto } = usePexelsPhotos();
+  const { theme, toggleTheme } = useTheme();
   const [perPage, setPerPage] = useState(INITIAL_PER_PAGE);
   const [columns, setColumns] = useState(2);
   const [gap, setGap] = useState(10);
@@ -182,7 +184,12 @@ function App() {
 
   return (
     <div style={{ padding: 'clamp(12px, 4vw, 24px)' }}>
-      <h1>Photo Book Layout</h1>
+      <header style={{ ...CONTROL_ROW, justifyContent: 'space-between' }}>
+        <h1>Photo Book Layout</h1>
+        <button onClick={toggleTheme} aria-pressed={theme === 'dark'}>
+          Dark theme
+        </button>
+      </header>
 
       <div style={{ ...CONTROL_ROW, marginBottom: 16 }}>
         <label>
@@ -245,7 +252,7 @@ function App() {
 
       <PageStylePanel style={pageStyle} onChange={setPageStyle} />
 
-      {error && <p style={{ color: 'red' }}>{error}</p>}
+      {error && <p style={{ color: 'var(--error)' }}>{error}</p>}
 
       <BookSpread
         spreadIndex={currentSpread}
@@ -290,7 +297,7 @@ function App() {
         />
       )}
 
-      <footer style={{ marginTop: 16, fontSize: 14, color: '#666' }}>Photos from Pexels</footer>
+      <footer style={{ marginTop: 16, fontSize: 14, color: 'var(--text)' }}>Photos from Pexels</footer>
     </div>
   );
 }

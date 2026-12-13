@@ -14,6 +14,8 @@
   --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
   --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
   --mono: ui-monospace, Consolas, monospace;
+  --error: #b91c1c;
+  --focus-ring: #2563eb;
 
   font: 18px/145% var(--sans);
   letter-spacing: 0.18px;
@@ -30,8 +32,31 @@
   }
 }
 
+/* The app sets data-theme (the system setting unless the user picked one);
+   the media query covers the moment before it runs. */
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --text: #9ca3af;
+  --text-h: #f3f4f6;
+  --bg: #16171d;
+  --border: #2e303a;
+  --code-bg: #1f2028;
+  --accent: #c084fc;
+  --accent-bg: rgba(192, 132, 252, 0.15);
+  --accent-border: rgba(192, 132, 252, 0.5);
+  --social-bg: rgba(47, 48, 58, 0.5);
+  --shadow:
+    rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
+  --error: #f87171;
+  --focus-ring: #93c5fd;
+}
+
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme]) {
     --text: #9ca3af;
     --text-h: #f3f4f6;
     --bg: #16171d;
@@ -43,10 +68,8 @@
     --social-bg: rgba(47, 48, 58, 0.5);
     --shadow:
       rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
-  }
-
-  #social .button-icon {
-    filter: invert(1) brightness(2);
+    --error: #f87171;
+    --focus-ring: #93c5fd;
   }
 }
 
@@ -126,10 +149,6 @@ code {
   }
 }
 
-:root {
-  --focus-ring: #2563eb;
-}
-
 :focus-visible {
   outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
@@ -140,4 +159,9 @@ code {
   border: none;
   padding: 0;
   border-radius: 4px;
+}
+
+button[aria-pressed='true'] {
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
 }
