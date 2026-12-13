@@ -1,10 +1,11 @@
 export type Photo = { id: string; url?: string };
-export type Placement = Photo & {
+export type Box = {
   x: number;
   y: number;
   width: number;
   height: number;
 };
+export type Placement<T extends Photo = Photo> = T & Box;
 
 function cellSize(pageSize: number, count: number, gap: number): number {
   return (pageSize - gap * (count + 1)) / count;
@@ -19,13 +20,13 @@ function assertGapFits(gap: number, cellWidth: number, cellHeight: number): void
   }
 }
 
-export function calculateLayout(
-  photos: Photo[],
+export function calculateLayout<T extends Photo>(
+  photos: T[],
   pageWidth: number,
   pageHeight: number,
   columns: number,
   gap = 0,
-): Placement[] {
+): Placement<T>[] {
   if (photos.length === 0) {
     return [];
   }

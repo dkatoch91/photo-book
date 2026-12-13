@@ -27,6 +27,14 @@ describe('calculateLayout', () => {
     expect(result[1]).not.toHaveProperty('url');
   });
 
+  it('carries any extra photo fields through to the placement', () => {
+    const photos = [{ id: 'a', alt: 'A family', creditName: 'Sam' }];
+    const [placement] = calculateLayout(photos, 800, 600, 1);
+
+    expect(placement).toEqual({ id: 'a', alt: 'A family', creditName: 'Sam', x: 0, y: 0, width: 800, height: 600 });
+    expect(placement.creditName).toBe('Sam');
+  });
+
   describe('with gap = 0', () => {
     it('matches the no-gap layout', () => {
       const photos = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }, { id: 'e' }];
