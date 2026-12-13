@@ -6,7 +6,7 @@ import type { Tone } from './tones';
 export type CaptionEntry =
   | { status: 'loading'; tone: Tone }
   | { status: 'done'; tone: Tone; text: string }
-  | { status: 'error'; tone: Tone; message: string };
+  | { status: 'error'; tone: Tone; message: string; unavailable: boolean };
 
 export type CaptionsState = {
   entries: Record<string, CaptionEntry>;
@@ -30,7 +30,7 @@ export function useCaptions(): CaptionsState {
       }
       const entry: CaptionEntry = result.ok
         ? { status: 'done', tone, text: result.caption }
-        : { status: 'error', tone, message: result.error };
+        : { status: 'error', tone, message: result.error, unavailable: result.unavailable };
       setEntries((current) => ({ ...current, [photoId]: entry }));
     });
   }, []);

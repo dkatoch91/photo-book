@@ -1,10 +1,11 @@
 import { DEFAULT_TONE } from '../captions/tones';
 import type { Tone } from '../captions/tones';
 
-export type CaptionResult = { ok: true; caption: string } | { ok: false; error: string };
+export type CaptionResult = { ok: true; caption: string } | { ok: false; error: string; unavailable: boolean };
 
+export const CAPTIONS_UNAVAILABLE = 'Captions are unavailable right now';
 const GENERIC_ERROR = 'Could not load a caption.';
-const UNREACHABLE_ERROR = 'Could not reach the caption server.';
+const UNAVAILABLE: CaptionResult = { ok: false, error: CAPTIONS_UNAVAILABLE, unavailable: true };
 
 async function readJson(response: Response): Promise<unknown> {
   try {
@@ -40,13 +41,15 @@ export async function fetchCaption(
       signal,
     });
   } catch {
-    return { ok: false, error: UNREACHABLE_ERROR };
+    return UNAVAILABLE;
   }
 
   const body = await readJson(response);
-  const caption = response.ok ? stringField(body, 'caption') : null;
-  if (caption !== null) {
-    return { ok: true, caption };
+  if (response.ok) {
+    const caption = stringField(body, 'caption');
+    return caption === null ? { ok: false, error: GENERIC_ERROR, unavailable: false } : { ok: true, caption };
   }
-  return { ok: false, error: stringField(body, 'error') ?? GENERIC_ERROR };
+  // Our server always answers errors with JSON; anything else came from a proxy with the server down.
+  const serverError = stringField(body, 'error');
+  return serverError === null ? UNAVAILABLE : { ok: false, error: serverError, unavailable: false };
 }

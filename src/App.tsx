@@ -18,6 +18,7 @@ import { useCaptions } from './captions/useCaptions';
 import type { CaptionEntry } from './captions/useCaptions';
 import { useCaptionEdits } from './captions/useCaptionEdits';
 import { DEFAULT_TONE } from './captions/tones';
+import { CAPTIONS_UNAVAILABLE } from './api/fetchCaption';
 import { usePexelsPhotos } from './photos/usePexelsPhotos';
 import { adjacentLoadedIndex, arrangeByIds } from './photos/bookPhotos';
 import type { BookPhoto, PhotoStatus } from './photos/bookPhotos';
@@ -126,6 +127,13 @@ function App() {
   );
   const toneOf = (photoId: string) => entries[photoId]?.tone ?? DEFAULT_TONE;
   const retryCaption = (photoId: string) => loadCaption(photoId, toneOf(photoId), false);
+  const unavailableCaptionIds = visiblePhotos
+    .map(({ id }) => id)
+    .filter((id) => {
+      const entry = entries[id];
+      return entry?.status === 'error' && entry.unavailable && edits[id] === undefined;
+    });
+  const retryUnavailableCaptions = () => unavailableCaptionIds.forEach(retryCaption);
 
   useEffect(() => {
     if (visiblePhotoKey) {
@@ -253,6 +261,12 @@ function App() {
       <PageStylePanel style={pageStyle} onChange={setPageStyle} />
 
       {error && <p style={{ color: 'var(--error)' }}>{error}</p>}
+      {unavailableCaptionIds.length > 0 && (
+        <p role="status" style={{ ...CONTROL_ROW, justifyContent: 'center', gap: 12, marginBottom: 12 }}>
+          {CAPTIONS_UNAVAILABLE}.
+          <button onClick={retryUnavailableCaptions}>Try again</button>
+        </p>
+      )}
 
       <BookSpread
         spreadIndex={currentSpread}

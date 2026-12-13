@@ -49,15 +49,33 @@ describe('fetchCaption', () => {
     expect(await fetchCaption(photoId, { fetchFn })).toEqual({
       ok: false,
       error: 'Could not read that image.',
+      unavailable: false,
     });
   });
 
-  it('falls back to a generic message when the error body is not usable', async () => {
-    const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(new Response('<html>', { status: 504 }));
+  it("passes on the caption server's own busy message", async () => {
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(jsonResponse(503, { error: 'The caption service is busy. Try again shortly.' }));
 
     expect(await fetchCaption(photoId, { fetchFn })).toEqual({
       ok: false,
-      error: 'Could not load a caption.',
+      error: 'The caption service is busy. Try again shortly.',
+      unavailable: false,
+    });
+  });
+
+  it.each([
+    ['a gateway page', new Response('<html>', { status: 504 })],
+    ['an empty proxy error', new Response(null, { status: 500 })],
+    ['a bad gateway', new Response('Bad Gateway', { status: 502 })],
+  ])('treats %s as captions being unavailable', async (_, response) => {
+    const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(response);
+
+    expect(await fetchCaption(photoId, { fetchFn })).toEqual({
+      ok: false,
+      error: 'Captions are unavailable right now',
+      unavailable: true,
     });
   });
 
@@ -67,15 +85,17 @@ describe('fetchCaption', () => {
     expect(await fetchCaption(photoId, { fetchFn })).toEqual({
       ok: false,
       error: 'Could not load a caption.',
+      unavailable: false,
     });
   });
 
-  it('reports when the caption server cannot be reached', async () => {
+  it('reports captions as unavailable when the caption server cannot be reached', async () => {
     const fetchFn = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('Failed to fetch'));
 
     expect(await fetchCaption(photoId, { fetchFn })).toEqual({
       ok: false,
-      error: 'Could not reach the caption server.',
+      error: 'Captions are unavailable right now',
+      unavailable: true,
     });
   });
 });
