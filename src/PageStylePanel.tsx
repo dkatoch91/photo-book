@@ -7,7 +7,18 @@ type PageStylePanelProps = {
 
 function PageStylePanel({ style, onChange }: PageStylePanelProps) {
   return (
-    <fieldset style={{ display: 'flex', gap: 20, alignItems: 'center', marginBottom: 16, width: 'fit-content' }}>
+    <fieldset
+      style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        gap: '8px 20px',
+        alignItems: 'center',
+        marginBottom: 16,
+        width: 'fit-content',
+        maxWidth: '100%',
+        boxSizing: 'border-box',
+      }}
+    >
       <legend>Page style</legend>
       <label>
         Background{' '}

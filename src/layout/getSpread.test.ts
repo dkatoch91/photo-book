@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { countSpreads, getSpread, spreadIndexOfPhoto, spreadLabel } from './getSpread';
+import { countSpreads, getSpread, spreadIndexOfPage, spreadIndexOfPhoto, spreadLabel } from './getSpread';
 
 const fourPages = [['a'], ['b'], ['c'], ['d']];
 const threePages = [['a'], ['b'], ['c']];
@@ -70,5 +70,36 @@ describe('spreadIndexOfPhoto', () => {
     [2, 1, 1],
   ])('photo %i with %i per page is on spread %i', (photoIndex, perPage, expected) => {
     expect(spreadIndexOfPhoto(photoIndex, perPage)).toBe(expected);
+  });
+});
+
+describe('one page per spread', () => {
+  it('counts one spread per page', () => {
+    expect(countSpreads(3, 1)).toBe(3);
+    expect(countSpreads(0, 1)).toBe(0);
+  });
+
+  it('shows each page on its own, with an empty right side', () => {
+    expect(getSpread(threePages, 1, 1)).toEqual({ left: ['b'], right: [], leftPageIndex: 1, rightPageIndex: null });
+  });
+
+  it('returns null past the last page', () => {
+    expect(getSpread(threePages, 3, 1)).toBeNull();
+  });
+
+  it('finds the page a photo is on', () => {
+    expect(spreadIndexOfPhoto(9, 4, 1)).toBe(2);
+  });
+});
+
+describe('spreadIndexOfPage', () => {
+  it.each([
+    [0, 2, 0],
+    [1, 2, 0],
+    [2, 2, 1],
+    [5, 2, 2],
+    [5, 1, 5],
+  ])('page %i with %i pages per spread is on spread %i', (pageIndex, pagesPerSpread, expected) => {
+    expect(spreadIndexOfPage(pageIndex, pagesPerSpread)).toBe(expected);
   });
 });

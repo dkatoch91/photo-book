@@ -187,8 +187,8 @@ function PhotoOverlay({
         onLoad={growFromPage}
         style={{
           position: 'relative',
-          maxWidth: '80vw',
-          maxHeight: '70vh',
+          maxWidth: 'min(92vw, 1000px)',
+          maxHeight: '65vh',
           transformOrigin: '0 0',
         }}
       />
@@ -201,6 +201,8 @@ function PhotoOverlay({
           flexDirection: 'column',
           alignItems: 'center',
           gap: 12,
+          maxWidth: '92vw',
+          padding: '0 8px',
         }}
       >
         {editing ? (

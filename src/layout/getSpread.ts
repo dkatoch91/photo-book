@@ -7,17 +7,23 @@ export type Spread<T> = {
 
 const PAGES_PER_SPREAD = 2;
 
-export function countSpreads(pageCount: number): number {
-  return Math.ceil(pageCount / PAGES_PER_SPREAD);
+export function countSpreads(pageCount: number, pagesPerSpread = PAGES_PER_SPREAD): number {
+  return Math.ceil(pageCount / pagesPerSpread);
 }
 
-export function getSpread<T>(pages: readonly T[][], spreadIndex: number): Spread<T> | null {
-  const isInRange = Number.isInteger(spreadIndex) && spreadIndex >= 0 && spreadIndex < countSpreads(pages.length);
+export function getSpread<T>(
+  pages: readonly T[][],
+  spreadIndex: number,
+  pagesPerSpread = PAGES_PER_SPREAD,
+): Spread<T> | null {
+  const isInRange =
+    Number.isInteger(spreadIndex) && spreadIndex >= 0 && spreadIndex < countSpreads(pages.length, pagesPerSpread);
   if (!isInRange) {
     return null;
   }
-  const leftPageIndex = spreadIndex * PAGES_PER_SPREAD;
-  const rightPageIndex = leftPageIndex + 1 < pages.length ? leftPageIndex + 1 : null;
+  const leftPageIndex = spreadIndex * pagesPerSpread;
+  const hasRightPage = pagesPerSpread > 1 && leftPageIndex + 1 < pages.length;
+  const rightPageIndex = hasRightPage ? leftPageIndex + 1 : null;
 
   return {
     left: pages[leftPageIndex],
@@ -36,6 +42,10 @@ export function spreadLabel(
     : `Pages ${leftPageIndex + 1}-${rightPageIndex + 1} of ${pageCount}`;
 }
 
-export function spreadIndexOfPhoto(photoIndex: number, perPage: number): number {
-  return Math.floor(Math.floor(photoIndex / perPage) / PAGES_PER_SPREAD);
+export function spreadIndexOfPage(pageIndex: number, pagesPerSpread = PAGES_PER_SPREAD): number {
+  return Math.floor(pageIndex / pagesPerSpread);
+}
+
+export function spreadIndexOfPhoto(photoIndex: number, perPage: number, pagesPerSpread = PAGES_PER_SPREAD): number {
+  return spreadIndexOfPage(Math.floor(photoIndex / perPage), pagesPerSpread);
 }

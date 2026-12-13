@@ -14,7 +14,7 @@ import { photoButtonLabel } from './pageDescription';
 
 type LaidOutPhoto = PhotoPlacement & { captionBox: Box; maxLines: number };
 type Point = { x: number; y: number };
-export type FoldSide = 'left' | 'right';
+export type FoldSide = 'left' | 'right' | 'none';
 
 type PageCanvasProps = {
   placements: PhotoPlacement[];
@@ -142,6 +142,9 @@ function drawPage(
 }
 
 function drawFoldShadow(context: CanvasRenderingContext2D, width: number, height: number, foldSide: FoldSide): void {
+  if (foldSide === 'none') {
+    return;
+  }
   const foldX = foldSide === 'right' ? width : 0;
   const shadowEndX = foldSide === 'right' ? width - FOLD_SHADOW_WIDTH : FOLD_SHADOW_WIDTH;
   const shadow = context.createLinearGradient(foldX, 0, shadowEndX, 0);
@@ -297,7 +300,7 @@ function PageCanvas({
   }, [laidOut, captions, shimmerPhase, pageWidth, pageHeight, foldSide, pageStyle, drag]);
 
   return (
-    <div style={{ position: 'relative' }}>
+    <div style={{ position: 'relative', flex: '1 1 0', minWidth: 0 }}>
       <canvas
         ref={canvasRef}
         role="img"
@@ -308,8 +311,9 @@ function PageCanvas({
         onPointerCancel={cancelDrag}
         style={{
           display: 'block',
-          width: pageWidth,
-          height: pageHeight,
+          width: '100%',
+          height: 'auto',
+          aspectRatio: `${pageWidth} / ${pageHeight}`,
           cursor: drag?.moved ? 'grabbing' : 'pointer',
           touchAction: 'none',
         }}

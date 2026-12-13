@@ -6,7 +6,8 @@ import PageStylePanel from './PageStylePanel';
 import { DEFAULT_PAGE_STYLE } from './pageStyle';
 import { reorder } from './layout/reorder';
 import { paginate } from './layout/paginate';
-import { countSpreads, getSpread, spreadIndexOfPhoto, spreadLabel } from './layout/getSpread';
+import { countSpreads, getSpread, spreadIndexOfPage, spreadLabel } from './layout/getSpread';
+import { useMediaQuery } from './useMediaQuery';
 import { describePage } from './pageDescription';
 import BookSpread from './BookSpread';
 import type { BookPage } from './BookSpread';
@@ -25,6 +26,8 @@ const PAGE_HEIGHT = 520;
 const GAP_STEP = 10;
 const INITIAL_PER_PAGE = 4;
 const MAX_PER_PAGE = 12;
+const NARROW_SCREEN = '(max-width: 720px)';
+const CONTROL_ROW = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '12px 24px' } as const;
 
 type LayoutResult =
   | { placements: Placement<BookPhoto>[]; error: null }
@@ -71,7 +74,8 @@ function App() {
   const [template, setTemplate] = useState<TemplateName>('grid');
   const [pageStyle, setPageStyle] = useState(DEFAULT_PAGE_STYLE);
   const [photoOrder, setPhotoOrder] = useState<string[] | null>(null);
-  const [spreadIndex, setSpreadIndex] = useState(0);
+  const [firstPageIndex, setFirstPageIndex] = useState(0);
+  const pagesPerSpread = useMediaQuery(NARROW_SCREEN) ? 1 : 2;
   const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
   const photoElementsRef = useRef(new Map<string, HTMLElement>());
   const registerPhotoElement = useCallback((photoId: string, element: HTMLElement | null) => {
@@ -89,9 +93,10 @@ function App() {
   const selectedIndex = allPhotos.findIndex((photo) => photo.id === selectedPhotoId);
   const selectedPhoto = selectedIndex >= 0 ? allPhotos[selectedIndex] : null;
   const pages = paginate(allPhotos, perPage);
-  const spreadCount = countSpreads(pages.length);
-  const currentSpread = Math.min(spreadIndex, Math.max(0, spreadCount - 1));
-  const spread = getSpread(pages, currentSpread);
+  const spreadCount = countSpreads(pages.length, pagesPerSpread);
+  const currentSpread = Math.min(spreadIndexOfPage(firstPageIndex, pagesPerSpread), Math.max(0, spreadCount - 1));
+  const spread = getSpread(pages, currentSpread, pagesPerSpread);
+  const goToSpread = (index: number) => setFirstPageIndex(index * pagesPerSpread);
   const canGoBack = currentSpread > 0;
   const canGoForward = currentSpread < spreadCount - 1;
 
@@ -148,7 +153,7 @@ function App() {
     const photo = allPhotos[index];
     if (photo) {
       setSelectedPhotoId(photo.id);
-      setSpreadIndex(spreadIndexOfPhoto(index, perPage));
+      setFirstPageIndex(Math.floor(index / perPage));
     }
   };
   const previousPhotoIndex = adjacentLoadedIndex(allPhotos, selectedIndex, -1);
@@ -166,20 +171,20 @@ function App() {
     }
     const turnPageWithArrows = (event: KeyboardEvent) => {
       if (event.key === 'ArrowLeft' && currentSpread > 0) {
-        setSpreadIndex(currentSpread - 1);
+        setFirstPageIndex((currentSpread - 1) * pagesPerSpread);
       } else if (event.key === 'ArrowRight' && currentSpread < spreadCount - 1) {
-        setSpreadIndex(currentSpread + 1);
+        setFirstPageIndex((currentSpread + 1) * pagesPerSpread);
       }
     };
     window.addEventListener('keydown', turnPageWithArrows);
     return () => window.removeEventListener('keydown', turnPageWithArrows);
-  }, [selectedPhotoId, currentSpread, spreadCount]);
+  }, [selectedPhotoId, currentSpread, spreadCount, pagesPerSpread]);
 
   return (
-    <div style={{ padding: 24 }}>
+    <div style={{ padding: 'clamp(12px, 4vw, 24px)' }}>
       <h1>Photo Book Layout</h1>
 
-      <div style={{ display: 'flex', gap: 24, marginBottom: 16 }}>
+      <div style={{ ...CONTROL_ROW, marginBottom: 16 }}>
         <label>
           Template{' '}
           <select
@@ -244,6 +249,7 @@ function App() {
 
       <BookSpread
         spreadIndex={currentSpread}
+        pagesShown={pagesPerSpread}
         left={left}
         right={right}
         pageWidth={PAGE_WIDTH}
@@ -256,12 +262,12 @@ function App() {
         registerPhotoElement={registerPhotoElement}
       />
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginTop: 16 }}>
-        <button onClick={() => setSpreadIndex(currentSpread - 1)} disabled={!canGoBack} aria-label="Previous pages">
+      <div style={{ ...CONTROL_ROW, justifyContent: 'center', gap: 16, marginTop: 16 }}>
+        <button onClick={() => goToSpread(currentSpread - 1)} disabled={!canGoBack} aria-label="Previous pages">
           ← Previous
         </button>
         <span aria-live="polite">{spread ? spreadLabel(spread, pages.length) : ''}</span>
-        <button onClick={() => setSpreadIndex(currentSpread + 1)} disabled={!canGoForward} aria-label="Next pages">
+        <button onClick={() => goToSpread(currentSpread + 1)} disabled={!canGoForward} aria-label="Next pages">
           Next →
         </button>
       </div>

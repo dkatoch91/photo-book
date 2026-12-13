@@ -12,6 +12,7 @@ export type BookPage = { pageIndex: number; placements: Placement<BookPhoto>[]; 
 
 type BookSpreadProps = {
   spreadIndex: number;
+  pagesShown: 1 | 2;
   left: BookPage | null;
   right: BookPage | null;
   pageWidth: number;
@@ -53,6 +54,7 @@ function useSlideOnChange(spreadIndex: number) {
 
 function BookSpread({
   spreadIndex,
+  pagesShown,
   left,
   right,
   pageWidth,
@@ -87,14 +89,17 @@ function BookSpread({
     <div
       ref={bookRef}
       style={{
-        display: 'inline-flex',
+        display: 'flex',
+        width: '100%',
+        maxWidth: pagesShown * pageWidth,
+        marginInline: 'auto',
         borderRadius: 3,
         overflow: 'hidden',
         boxShadow: '0 12px 32px rgba(40, 30, 15, 0.28), 0 2px 6px rgba(40, 30, 15, 0.18)',
       }}
     >
-      {renderPage(left, 'right')}
-      {renderPage(right, 'left')}
+      {renderPage(left, pagesShown === 1 ? 'none' : 'right')}
+      {pagesShown === 2 && renderPage(right, 'left')}
     </div>
   );
 }
