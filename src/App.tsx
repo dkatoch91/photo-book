@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Placement } from './layout/calculateLayout';
 import { LAYOUT_TEMPLATES, TEMPLATE_NAMES, isTemplateName } from './layout/templates/layoutTemplates';
 import type { TemplateName } from './layout/templates/layoutTemplates';
@@ -65,6 +65,15 @@ function App() {
   const [spreadIndex, setSpreadIndex] = useState(0);
   const [selectedPhoto, setSelectedPhoto] = useState<PexelsPhoto | null>(null);
   const closeOverlay = useCallback(() => setSelectedPhoto(null), []);
+  const photoElementsRef = useRef(new Map<string, HTMLElement>());
+  const registerPhotoElement = useCallback((photoId: string, element: HTMLElement | null) => {
+    if (element) {
+      photoElementsRef.current.set(photoId, element);
+    } else {
+      photoElementsRef.current.delete(photoId);
+    }
+  }, []);
+  const photoRectOf = (photoId: string) => photoElementsRef.current.get(photoId)?.getBoundingClientRect() ?? null;
   const { entries, ensureCaptions, loadCaption } = useCaptions();
   const { edits, saveEdit, discardEdit } = useCaptionEdits();
 
@@ -186,6 +195,7 @@ function App() {
         onRetryCaption={retryCaption}
         onSelect={selectPhoto}
         onReorder={swapPhotos}
+        registerPhotoElement={registerPhotoElement}
       />
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginTop: 16 }}>
@@ -209,6 +219,7 @@ function App() {
             discardEdit(selectedPhoto.id);
             loadCaption(selectedPhoto.id, toneOf(selectedPhoto.id), true);
           }}
+          getOriginRect={() => photoRectOf(selectedPhoto.id)}
           onClose={closeOverlay}
         />
       )}

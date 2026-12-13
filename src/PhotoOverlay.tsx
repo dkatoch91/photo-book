@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { pexelsPageUrl } from './photos/pexels';
 import { DEFAULT_TONE, TONES, isTone } from './captions/tones';
 import type { Tone } from './captions/tones';
 import type { CaptionEntry } from './captions/useCaptions';
 import CaptionEditor from './CaptionEditor';
+import { flipTransform, toCssTransform } from './layout/flipTransform';
+import type { Rect } from './layout/flipTransform';
+import { prefersReducedMotion } from './prefersReducedMotion';
 import type { PexelsPhoto } from './photos/usePexelsPhotos';
 
 type PhotoOverlayProps = {
@@ -13,8 +16,12 @@ type PhotoOverlayProps = {
   onSaveEdit: (text: string) => void;
   onChangeTone: (tone: Tone) => void;
   onRegenerate: () => void;
+  getOriginRect: () => Rect | null;
   onClose: () => void;
 };
+
+const ENLARGE_DURATION_MS = 250;
+const ENLARGE_EASING = 'cubic-bezier(0.2, 0, 0, 1)';
 
 function captionText(caption: CaptionEntry | undefined): string {
   if (caption === undefined || caption.status === 'loading') {
@@ -34,17 +41,66 @@ function PhotoOverlay({
   onSaveEdit,
   onChangeTone,
   onRegenerate,
+  getOriginRect,
   onClose,
 }: PhotoOverlayProps) {
-  useEffect(() => {
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose();
-      }
+  const imageRef = useRef<HTMLImageElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
+  const chromeRef = useRef<HTMLDivElement>(null);
+  const hasGrownRef = useRef(false);
+  const closingRef = useRef(false);
+
+  const growFromPage = () => {
+    const image = imageRef.current;
+    const origin = getOriginRect();
+    const alreadyGrown = hasGrownRef.current;
+    hasGrownRef.current = true;
+    if (alreadyGrown || !image || !origin || prefersReducedMotion()) {
+      return;
+    }
+    const startTransform = toCssTransform(flipTransform(origin, image.getBoundingClientRect()));
+    image.animate([{ transform: startTransform }, { transform: 'none' }], {
+      duration: ENLARGE_DURATION_MS,
+      easing: ENLARGE_EASING,
+    });
+  };
+
+  const requestClose = () => {
+    if (closingRef.current) {
+      return;
+    }
+    const image = imageRef.current;
+    const origin = getOriginRect();
+    if (!image || !origin || prefersReducedMotion()) {
+      onClose();
+      return;
+    }
+    closingRef.current = true;
+    const endTransform = toCssTransform(flipTransform(origin, image.getBoundingClientRect()));
+    const timing = {
+      duration: ENLARGE_DURATION_MS,
+      easing: ENLARGE_EASING,
+      fill: 'forwards' as const,
     };
-    window.addEventListener('keydown', closeOnEscape);
-    return () => window.removeEventListener('keydown', closeOnEscape);
-  }, [onClose]);
+    backdropRef.current?.animate([{ opacity: 1 }, { opacity: 0 }], timing);
+    chromeRef.current?.animate([{ opacity: 1 }, { opacity: 0 }], {
+      ...timing,
+      duration: ENLARGE_DURATION_MS / 2,
+    });
+    image.animate([{ transform: 'none' }, { transform: endTransform }], timing).finished.then(onClose, onClose);
+  };
+
+  const closeOnEscape = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key === 'Escape') {
+      requestClose();
+    }
+  });
+
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => closeOnEscape(event);
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
+  }, []);
 
   const [editing, setEditing] = useState(false);
   const alt = `Pexels photo ${photo.id}`;
@@ -74,60 +130,96 @@ function PhotoOverlay({
         alignItems: 'center',
         justifyContent: 'center',
         gap: 12,
-        background: 'rgba(0, 0, 0, 0.75)',
         color: 'white',
       }}
     >
-      <img src={photo.url} alt={alt} style={{ maxWidth: '80vw', maxHeight: '70vh' }} />
-      {editing ? (
-        <CaptionEditor
-          initialText={editedCaption ?? generatedCaption}
-          onSave={saveCaption}
-          onCancel={() => setEditing(false)}
-        />
-      ) : (
-        <p
-          aria-live="polite"
-          style={{ margin: 0, fontFamily: 'Georgia, serif', opacity: editedCaption || caption?.status === 'done' ? 1 : 0.7 }}
-        >
-          {editedCaption ?? captionText(caption)}
-          {editedCaption && <span style={{ marginLeft: 8, fontSize: 12, opacity: 0.7 }}>(edited)</span>}
-        </p>
-      )}
-      <p style={{ margin: 0, fontSize: 14, opacity: 0.8 }}>
-        <a href={pexelsPageUrl(photo.id)} target="_blank" rel="noopener noreferrer" style={{ color: 'inherit' }}>
-          View this photo on Pexels
-        </a>
-      </p>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-        <label title={editedCaption ? 'Regenerate to choose a tone again' : undefined}>
-          Tone{' '}
-          <select
-            value={caption?.tone ?? DEFAULT_TONE}
-            disabled={editedCaption !== undefined}
-            onChange={(event) => {
-              if (isTone(event.target.value)) {
-                setEditing(false);
-                onChangeTone(event.target.value);
-              }
+      <div
+        ref={backdropRef}
+        className="overlay-fade-in"
+        aria-hidden="true"
+        style={{
+          position: 'absolute',
+          inset: 0,
+          background: 'rgba(0, 0, 0, 0.75)',
+        }}
+      />
+      <img
+        ref={imageRef}
+        src={photo.url}
+        alt={alt}
+        onLoad={growFromPage}
+        style={{
+          position: 'relative',
+          maxWidth: '80vw',
+          maxHeight: '70vh',
+          transformOrigin: '0 0',
+        }}
+      />
+      <div
+        ref={chromeRef}
+        className="overlay-fade-in"
+        style={{
+          position: 'relative',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: 12,
+        }}
+      >
+        {editing ? (
+          <CaptionEditor
+            initialText={editedCaption ?? generatedCaption}
+            onSave={saveCaption}
+            onCancel={() => setEditing(false)}
+          />
+        ) : (
+          <p
+            aria-live="polite"
+            style={{
+              margin: 0,
+              fontFamily: 'Georgia, serif',
+              opacity: editedCaption || caption?.status === 'done' ? 1 : 0.7,
             }}
           >
-            {TONES.map((option) => (
-              <option key={option} value={option}>
-                {toneLabel(option)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button onClick={() => setEditing(true)} disabled={editing || (isLoading && !editedCaption)}>
-          Edit
-        </button>
-        <button onClick={regenerate} disabled={isLoading}>
-          Regenerate
-        </button>
-        <button autoFocus={!editing} onClick={onClose}>
-          Close
-        </button>
+            {editedCaption ?? captionText(caption)}
+            {editedCaption && <span style={{ marginLeft: 8, fontSize: 12, opacity: 0.7 }}>(edited)</span>}
+          </p>
+        )}
+        <p style={{ margin: 0, fontSize: 14, opacity: 0.8 }}>
+          <a href={pexelsPageUrl(photo.id)} target="_blank" rel="noopener noreferrer" style={{ color: 'inherit' }}>
+            View this photo on Pexels
+          </a>
+        </p>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <label title={editedCaption ? 'Regenerate to choose a tone again' : undefined}>
+            Tone{' '}
+            <select
+              value={caption?.tone ?? DEFAULT_TONE}
+              disabled={editedCaption !== undefined}
+              onChange={(event) => {
+                if (isTone(event.target.value)) {
+                  setEditing(false);
+                  onChangeTone(event.target.value);
+                }
+              }}
+            >
+              {TONES.map((option) => (
+                <option key={option} value={option}>
+                  {toneLabel(option)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button onClick={() => setEditing(true)} disabled={editing || (isLoading && !editedCaption)}>
+            Edit
+          </button>
+          <button onClick={regenerate} disabled={isLoading}>
+            Regenerate
+          </button>
+          <button autoFocus={!editing} onClick={requestClose}>
+            Close
+          </button>
+        </div>
       </div>
     </div>
   );

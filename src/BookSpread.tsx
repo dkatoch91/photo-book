@@ -5,6 +5,7 @@ import PageCanvas from './PageCanvas';
 import type { FoldSide } from './PageCanvas';
 import type { PageCaption } from './drawCaption';
 import type { PageStyle } from './pageStyle';
+import { prefersReducedMotion } from './prefersReducedMotion';
 
 export type BookPage = { pageIndex: number; placements: Placement<PexelsPhoto>[] };
 
@@ -19,14 +20,11 @@ type BookSpreadProps = {
   onRetryCaption: (photoId: string) => void;
   onSelect: (pageIndex: number, index: number) => void;
   onReorder: (pageIndex: number, fromIndex: number, toIndex: number) => void;
+  registerPhotoElement: (photoId: string, element: HTMLElement | null) => void;
 };
 
 const SLIDE_DURATION_MS = 250;
 const SLIDE_DISTANCE = 60;
-
-function prefersReducedMotion(): boolean {
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
 
 function useSlideOnChange(spreadIndex: number) {
   const bookRef = useRef<HTMLDivElement>(null);
@@ -63,6 +61,7 @@ function BookSpread({
   onRetryCaption,
   onSelect,
   onReorder,
+  registerPhotoElement,
 }: BookSpreadProps) {
   const bookRef = useSlideOnChange(spreadIndex);
 
@@ -78,6 +77,7 @@ function BookSpread({
       onRetryCaption={onRetryCaption}
       onSelect={(index) => page && onSelect(page.pageIndex, index)}
       onReorder={(fromIndex, toIndex) => page && onReorder(page.pageIndex, fromIndex, toIndex)}
+      registerPhotoElement={registerPhotoElement}
     />
   );
 

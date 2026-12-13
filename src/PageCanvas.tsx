@@ -9,6 +9,7 @@ import { findPhotoAtPoint } from './layout/findPhotoAtPoint';
 import type { PexelsPhoto } from './photos/usePexelsPhotos';
 import { drawPaper } from './drawPaper';
 import type { PageStyle } from './pageStyle';
+import { prefersReducedMotion } from './prefersReducedMotion';
 
 type PhotoPlacement = Placement<PexelsPhoto>;
 type LaidOutPhoto = PhotoPlacement & { captionBox: Box; maxLines: number };
@@ -25,6 +26,7 @@ type PageCanvasProps = {
   onRetryCaption: (photoId: string) => void;
   onSelect: (index: number) => void;
   onReorder: (fromIndex: number, toIndex: number) => void;
+  registerPhotoElement: (photoId: string, element: HTMLElement | null) => void;
 };
 
 type DragState = {
@@ -56,10 +58,6 @@ function layOutWithCaptions(placements: PhotoPlacement[]): LaidOutPhoto[] {
 
 function captionOf(captions: Record<string, PageCaption>, photoId: string): PageCaption {
   return captions[photoId] ?? LOADING_CAPTION;
-}
-
-function prefersReducedMotion(): boolean {
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 function useShimmerPhase(active: boolean): number {
@@ -201,6 +199,10 @@ function toPagePoint(event: MouseEvent<HTMLCanvasElement>, pageWidth: number, pa
   };
 }
 
+function percentOf(value: number, total: number): string {
+  return `${(value / total) * 100}%`;
+}
+
 function movedPastThreshold(start: Point, pointer: Point): boolean {
   return Math.hypot(pointer.x - start.x, pointer.y - start.y) > DRAG_THRESHOLD;
 }
@@ -215,6 +217,7 @@ function PageCanvas({
   onRetryCaption,
   onSelect,
   onReorder,
+  registerPhotoElement,
 }: PageCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -317,20 +320,37 @@ function PageCanvas({
   }, [laidOut, captions, shimmerPhase, pageWidth, pageHeight, foldSide, pageStyle, drag]);
 
   return (
-    <canvas
-      ref={canvasRef}
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={cancelDrag}
-      style={{
-        display: 'block',
-        width: pageWidth,
-        height: pageHeight,
-        cursor: drag?.moved ? 'grabbing' : 'pointer',
-        touchAction: 'none',
-      }}
-    />
+    <div style={{ position: 'relative' }}>
+      <canvas
+        ref={canvasRef}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={cancelDrag}
+        style={{
+          display: 'block',
+          width: pageWidth,
+          height: pageHeight,
+          cursor: drag?.moved ? 'grabbing' : 'pointer',
+          touchAction: 'none',
+        }}
+      />
+      {laidOut.map(({ id, x, y, width, height }) => (
+        <span
+          key={id}
+          ref={(element) => registerPhotoElement(id, element)}
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            left: percentOf(x, pageWidth),
+            top: percentOf(y, pageHeight),
+            width: percentOf(width, pageWidth),
+            height: percentOf(height, pageHeight),
+            pointerEvents: 'none',
+          }}
+        />
+      ))}
+    </div>
   );
 }
 
