@@ -2,7 +2,11 @@ import type { Box } from './layout/calculateLayout';
 import { CAPTION_LINE_HEIGHT } from './layout/captionPlacement';
 import { wrapCaption } from './layout/wrapCaption';
 
-export type PageCaption = { status: 'loading' } | { status: 'done'; text: string } | { status: 'error' };
+export type PageCaption =
+  | { status: 'loading' }
+  | { status: 'done'; text: string }
+  | { status: 'error' }
+  | { status: 'none' };
 
 const CAPTION_FONT_SIZE = 13;
 const CAPTION_FONT = `${CAPTION_FONT_SIZE}px Georgia, 'Times New Roman', serif`;
@@ -62,7 +66,7 @@ export function drawCaption(
   caption: PageCaption,
   shimmerPhase: number,
 ): void {
-  if (maxLines < 1) {
+  if (maxLines < 1 || caption.status === 'none') {
     return;
   }
   if (caption.status === 'done') {

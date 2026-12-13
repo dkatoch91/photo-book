@@ -1,18 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent, PointerEvent } from 'react';
-import type { Box, Placement } from './layout/calculateLayout';
+import type { Box } from './layout/calculateLayout';
 import { captionPlacement } from './layout/captionPlacement';
 import { drawCaption } from './drawCaption';
 import type { PageCaption } from './drawCaption';
-import { calculateCoverCrop } from './layout/calculateCoverCrop';
 import { findPhotoAtPoint } from './layout/findPhotoAtPoint';
-import type { PexelsPhoto } from './photos/usePexelsPhotos';
+import { cornerRadius, drawPhoto, strokeInside, tracePhotoShape } from './drawPhoto';
+import type { PhotoPlacement } from './drawPhoto';
 import { drawPaper } from './drawPaper';
 import type { PageStyle } from './pageStyle';
 import { prefersReducedMotion } from './prefersReducedMotion';
 import { photoButtonLabel } from './pageDescription';
 
-type PhotoPlacement = Placement<PexelsPhoto>;
 type LaidOutPhoto = PhotoPlacement & { captionBox: Box; maxLines: number };
 type Point = { x: number; y: number };
 export type FoldSide = 'left' | 'right';
@@ -43,7 +42,6 @@ const EMPTY_SLOT_COLOR = '#e4ded2';
 const FOLD_SHADOW_WIDTH = 48;
 const FOLD_SHADOW_COLOR = 'rgba(60, 45, 20, 0.22)';
 const PHOTO_BORDER_WIDTH = 2;
-const CORNER_RADIUS = 10;
 const DROP_TARGET_COLOR = '#1e88e5';
 const DROP_TARGET_WIDTH = 4;
 const DRAGGED_PHOTO_OPACITY = 0.8;
@@ -79,43 +77,6 @@ function useShimmerPhase(active: boolean): number {
   return phase;
 }
 
-function cornerRadius(box: Box, rounded: boolean): number {
-  return rounded ? Math.min(CORNER_RADIUS, box.width / 4, box.height / 4) : 0;
-}
-
-function tracePhotoShape(context: CanvasRenderingContext2D, box: Box, radius: number): void {
-  context.beginPath();
-  context.roundRect(box.x, box.y, box.width, box.height, radius);
-}
-
-function drawPhoto(context: CanvasRenderingContext2D, placement: PhotoPlacement, radius: number): void {
-  const { image, naturalWidth, naturalHeight, x, y, width, height } = placement;
-  const crop = calculateCoverCrop(naturalWidth, naturalHeight, width, height);
-
-  context.save();
-  tracePhotoShape(context, placement, radius);
-  context.clip();
-  context.drawImage(image, crop.sx, crop.sy, crop.sWidth, crop.sHeight, x, y, width, height);
-  context.restore();
-}
-
-function strokeInside(
-  context: CanvasRenderingContext2D,
-  placement: PhotoPlacement,
-  radius: number,
-  color: string,
-  lineWidth: number,
-): void {
-  const { x, y, width, height } = placement;
-  const inset = lineWidth / 2;
-  const insetBox = { x: x + inset, y: y + inset, width: width - lineWidth, height: height - lineWidth };
-
-  context.strokeStyle = color;
-  context.lineWidth = lineWidth;
-  tracePhotoShape(context, insetBox, Math.max(0, radius - inset));
-  context.stroke();
-}
-
 function drawEmptySlot(context: CanvasRenderingContext2D, placement: PhotoPlacement, radius: number): void {
   context.fillStyle = EMPTY_SLOT_COLOR;
   tracePhotoShape(context, placement, radius);
@@ -127,6 +88,7 @@ function drawDraggedPhoto(
   placement: PhotoPlacement,
   drag: DragState,
   rounded: boolean,
+  shimmerPhase: number,
 ): void {
   const followingPointer = {
     ...placement,
@@ -137,7 +99,7 @@ function drawDraggedPhoto(
 
   context.save();
   context.globalAlpha = DRAGGED_PHOTO_OPACITY;
-  drawPhoto(context, followingPointer, radius);
+  drawPhoto(context, followingPointer, radius, shimmerPhase);
   strokeInside(context, followingPointer, radius, 'white', PHOTO_BORDER_WIDTH);
   context.restore();
 }
@@ -162,7 +124,7 @@ function drawPage(
       drawEmptySlot(context, placement, radius);
       return;
     }
-    drawPhoto(context, placement, radius);
+    drawPhoto(context, placement, radius, shimmerPhase);
     strokeInside(context, placement, radius, 'white', PHOTO_BORDER_WIDTH);
     if (activeDrag && isDropTarget(activeDrag, index)) {
       strokeInside(context, placement, radius, DROP_TARGET_COLOR, DROP_TARGET_WIDTH);
@@ -175,7 +137,7 @@ function drawPage(
 
   const dragged = activeDrag ? placements[activeDrag.fromIndex] : undefined;
   if (activeDrag && dragged) {
-    drawDraggedPhoto(context, dragged, activeDrag, roundedCorners);
+    drawDraggedPhoto(context, dragged, activeDrag, roundedCorners, shimmerPhase);
   }
 }
 
@@ -240,10 +202,11 @@ function PageCanvas({
     () => laidOut.map(({ id, captionBox }) => ({ id, ...captionBox })),
     [laidOut],
   );
-  const isAnyCaptionLoading = laidOut.some(
-    ({ id, maxLines }) => maxLines > 0 && captionOf(captions, id).status === 'loading',
+  const isAnythingLoading = laidOut.some(
+    ({ id, status, maxLines }) =>
+      status === 'loading' || (maxLines > 0 && captionOf(captions, id).status === 'loading'),
   );
-  const shimmerPhase = useShimmerPhase(isAnyCaptionLoading);
+  const shimmerPhase = useShimmerPhase(isAnythingLoading);
 
   const retryCaptionAt = (point: Point) => {
     const index = findPhotoAtPoint(captionHitBoxes, point.x, point.y);
@@ -359,7 +322,12 @@ function PageCanvas({
             type="button"
             className="hit-target"
             ref={(element) => registerPhotoElement(photo.id, element)}
-            aria-label={photoButtonLabel(index, laidOut.length, caption.status === 'done' ? caption.text : null)}
+            aria-label={photoButtonLabel(
+              index,
+              laidOut.length,
+              photo.status,
+              caption.status === 'done' ? caption.text : null,
+            )}
             onClick={() => onSelect(index)}
             style={boxPosition(photo, pageWidth, pageHeight)}
           />

@@ -7,11 +7,11 @@ import CaptionEditor from './CaptionEditor';
 import { flipTransform, toCssTransform } from './layout/flipTransform';
 import type { Rect } from './layout/flipTransform';
 import { prefersReducedMotion } from './prefersReducedMotion';
-import type { PexelsPhoto } from './photos/usePexelsPhotos';
+import type { PhotoSource } from './photos/bookPhotos';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 
 type PhotoOverlayProps = {
-  photo: PexelsPhoto;
+  photo: PhotoSource;
   caption: CaptionEntry | undefined;
   editedCaption: string | undefined;
   onSaveEdit: (text: string) => void;

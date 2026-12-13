@@ -1,3 +1,5 @@
+import type { PhotoStatus } from './photos/bookPhotos';
+
 export type PageSummary = { pageNumber: number; pageCount: number; photoCount: number; template: string };
 
 export function describePage(page: PageSummary | null): string {
@@ -8,6 +10,13 @@ export function describePage(page: PageSummary | null): string {
   return `Page ${page.pageNumber} of ${page.pageCount}: ${photos} in a ${page.template} layout.`;
 }
 
-export function photoButtonLabel(index: number, count: number, caption: string | null): string {
-  return caption ? `Open photo: ${caption}` : `Open photo ${index + 1} of ${count} on this page`;
+export function photoButtonLabel(index: number, count: number, status: PhotoStatus, caption: string | null): string {
+  const position = `${index + 1} of ${count}`;
+  if (status === 'loading') {
+    return `Photo ${position} is still loading`;
+  }
+  if (status === 'failed') {
+    return `Photo ${position} could not be loaded. Retry`;
+  }
+  return caption ? `Open photo: ${caption}` : `Open photo ${position} on this page`;
 }

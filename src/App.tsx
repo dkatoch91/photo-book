@@ -17,7 +17,8 @@ import type { CaptionEntry } from './captions/useCaptions';
 import { useCaptionEdits } from './captions/useCaptionEdits';
 import { DEFAULT_TONE } from './captions/tones';
 import { usePexelsPhotos } from './photos/usePexelsPhotos';
-import type { PexelsPhoto } from './photos/usePexelsPhotos';
+import { adjacentLoadedIndex, arrangeByIds } from './photos/bookPhotos';
+import type { BookPhoto, PhotoStatus } from './photos/bookPhotos';
 
 const PAGE_WIDTH = 400;
 const PAGE_HEIGHT = 520;
@@ -26,10 +27,10 @@ const INITIAL_PER_PAGE = 4;
 const MAX_PER_PAGE = 12;
 
 type LayoutResult =
-  | { placements: Placement<PexelsPhoto>[]; error: null }
+  | { placements: Placement<BookPhoto>[]; error: null }
   | { placements: []; error: string };
 
-function tryLayout(template: TemplateName, photos: PexelsPhoto[], columns: number, gap: number): LayoutResult {
+function tryLayout(template: TemplateName, photos: BookPhoto[], columns: number, gap: number): LayoutResult {
   try {
     return {
       placements: LAYOUT_TEMPLATES[template](photos, PAGE_WIDTH, PAGE_HEIGHT, { columns, gap }),
@@ -45,7 +46,14 @@ function templateLabel(name: TemplateName): string {
   return name[0].toUpperCase() + name.slice(1);
 }
 
-function toPageCaption(edited: string | undefined, entry: CaptionEntry | undefined): PageCaption {
+function toPageCaption(
+  photoStatus: PhotoStatus,
+  edited: string | undefined,
+  entry: CaptionEntry | undefined,
+): PageCaption {
+  if (photoStatus === 'failed') {
+    return { status: 'none' };
+  }
   if (edited !== undefined) {
     return { status: 'done', text: edited };
   }
@@ -56,15 +64,15 @@ function toPageCaption(edited: string | undefined, entry: CaptionEntry | undefin
 }
 
 function App() {
-  const photoState = usePexelsPhotos();
+  const { photos: bookPhotos, retryPhoto } = usePexelsPhotos();
   const [perPage, setPerPage] = useState(INITIAL_PER_PAGE);
   const [columns, setColumns] = useState(2);
   const [gap, setGap] = useState(10);
   const [template, setTemplate] = useState<TemplateName>('grid');
   const [pageStyle, setPageStyle] = useState(DEFAULT_PAGE_STYLE);
-  const [reorderedPhotos, setReorderedPhotos] = useState<PexelsPhoto[] | null>(null);
+  const [photoOrder, setPhotoOrder] = useState<string[] | null>(null);
   const [spreadIndex, setSpreadIndex] = useState(0);
-  const [selectedPhoto, setSelectedPhoto] = useState<PexelsPhoto | null>(null);
+  const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
   const photoElementsRef = useRef(new Map<string, HTMLElement>());
   const registerPhotoElement = useCallback((photoId: string, element: HTMLElement | null) => {
     if (element) {
@@ -77,8 +85,9 @@ function App() {
   const { entries, ensureCaptions, loadCaption } = useCaptions();
   const { edits, saveEdit, discardEdit } = useCaptionEdits();
 
-  const loadedPhotos = photoState.status === 'done' ? photoState.photos : [];
-  const allPhotos = reorderedPhotos ?? loadedPhotos;
+  const allPhotos = photoOrder ? arrangeByIds(bookPhotos, photoOrder) : bookPhotos;
+  const selectedIndex = allPhotos.findIndex((photo) => photo.id === selectedPhotoId);
+  const selectedPhoto = selectedIndex >= 0 ? allPhotos[selectedIndex] : null;
   const pages = paginate(allPhotos, perPage);
   const spreadCount = countSpreads(pages.length);
   const currentSpread = Math.min(spreadIndex, Math.max(0, spreadCount - 1));
@@ -86,7 +95,7 @@ function App() {
   const canGoBack = currentSpread > 0;
   const canGoForward = currentSpread < spreadCount - 1;
 
-  const layOutPage = (pageIndex: number, photos: PexelsPhoto[]) => ({
+  const layOutPage = (pageIndex: number, photos: BookPhoto[]) => ({
     pageIndex,
     description: describePage({ pageNumber: pageIndex + 1, pageCount: pages.length, photoCount: photos.length, template }),
     ...tryLayout(template, photos, columns, gap),
@@ -100,10 +109,13 @@ function App() {
   const error = layouts.find((layout) => layout.error)?.error ?? null;
   const [left = null, right = null]: (BookPage | null)[] = layouts;
 
-  const visiblePhotoIds = layouts.flatMap((layout) => layout.placements.map((placement) => placement.id));
-  const visiblePhotoKey = visiblePhotoIds.join(',');
+  const visiblePhotos = layouts.flatMap((layout) => layout.placements);
+  const visiblePhotoKey = visiblePhotos
+    .filter((photo) => photo.status === 'loaded')
+    .map((photo) => photo.id)
+    .join(',');
   const pageCaptions = Object.fromEntries(
-    visiblePhotoIds.map((id) => [id, toPageCaption(edits[id], entries[id])]),
+    visiblePhotos.map(({ id, status }) => [id, toPageCaption(status, edits[id], entries[id])]),
   );
   const toneOf = (photoId: string) => entries[photoId]?.tone ?? DEFAULT_TONE;
   const retryCaption = (photoId: string) => loadCaption(photoId, toneOf(photoId), false);
@@ -115,29 +127,41 @@ function App() {
   }, [visiblePhotoKey, ensureCaptions]);
 
   const globalIndex = (pageIndex: number, index: number) => pageIndex * perPage + index;
-  const selectPhoto = (pageIndex: number, index: number) =>
-    setSelectedPhoto(allPhotos[globalIndex(pageIndex, index)] ?? null);
+  const selectPhoto = (pageIndex: number, index: number) => {
+    const photo = allPhotos[globalIndex(pageIndex, index)];
+    if (photo?.status === 'loaded') {
+      setSelectedPhotoId(photo.id);
+    } else if (photo?.status === 'failed') {
+      retryPhoto(photo.id);
+    }
+  };
   const swapPhotos = (pageIndex: number, fromIndex: number, toIndex: number) =>
-    setReorderedPhotos(reorder(allPhotos, globalIndex(pageIndex, fromIndex), globalIndex(pageIndex, toIndex)));
+    setPhotoOrder(
+      reorder(
+        allPhotos.map(({ id }) => id),
+        globalIndex(pageIndex, fromIndex),
+        globalIndex(pageIndex, toIndex),
+      ),
+    );
 
-  const selectedIndex = selectedPhoto ? allPhotos.findIndex((photo) => photo.id === selectedPhoto.id) : -1;
   const showPhotoAt = (index: number) => {
     const photo = allPhotos[index];
     if (photo) {
-      setSelectedPhoto(photo);
+      setSelectedPhotoId(photo.id);
       setSpreadIndex(spreadIndexOfPhoto(index, perPage));
     }
   };
+  const previousPhotoIndex = adjacentLoadedIndex(allPhotos, selectedIndex, -1);
+  const nextPhotoIndex = adjacentLoadedIndex(allPhotos, selectedIndex, 1);
   const closeOverlay = () => {
-    const photoId = selectedPhoto?.id;
-    setSelectedPhoto(null);
-    if (photoId) {
-      photoElementsRef.current.get(photoId)?.focus({ preventScroll: true });
+    setSelectedPhotoId(null);
+    if (selectedPhotoId) {
+      photoElementsRef.current.get(selectedPhotoId)?.focus({ preventScroll: true });
     }
   };
 
   useEffect(() => {
-    if (selectedPhoto) {
+    if (selectedPhotoId) {
       return;
     }
     const turnPageWithArrows = (event: KeyboardEvent) => {
@@ -149,7 +173,7 @@ function App() {
     };
     window.addEventListener('keydown', turnPageWithArrows);
     return () => window.removeEventListener('keydown', turnPageWithArrows);
-  }, [selectedPhoto, currentSpread, spreadCount]);
+  }, [selectedPhotoId, currentSpread, spreadCount]);
 
   return (
     <div style={{ padding: 24 }}>
@@ -216,7 +240,6 @@ function App() {
 
       <PageStylePanel style={pageStyle} onChange={setPageStyle} />
 
-      {photoState.status === 'loading' && <p>Loading photos…</p>}
       {error && <p style={{ color: 'red' }}>{error}</p>}
 
       <BookSpread
@@ -255,8 +278,8 @@ function App() {
             loadCaption(selectedPhoto.id, toneOf(selectedPhoto.id), true);
           }}
           getOriginRect={() => photoRectOf(selectedPhoto.id)}
-          onPrevious={selectedIndex > 0 ? () => showPhotoAt(selectedIndex - 1) : null}
-          onNext={selectedIndex >= 0 && selectedIndex < allPhotos.length - 1 ? () => showPhotoAt(selectedIndex + 1) : null}
+          onPrevious={previousPhotoIndex === null ? null : () => showPhotoAt(previousPhotoIndex)}
+          onNext={nextPhotoIndex === null ? null : () => showPhotoAt(nextPhotoIndex)}
           onClose={closeOverlay}
         />
       )}

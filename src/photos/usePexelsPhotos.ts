@@ -1,43 +1,47 @@
-import { useEffect, useState } from 'react';
-import { loadPhotos } from './loadPhotos';
-import type { LoadedImage, LoadedPhoto } from './loadPhotos';
+import { useCallback, useEffect, useState } from 'react';
 import { PEXELS_PHOTO_IDS, pexelsImageUrl } from './pexels';
+import { toBookPhotos } from './bookPhotos';
+import type { BookPhoto, PhotoLoad, PhotoSource } from './bookPhotos';
 
-export type PexelsPhoto = LoadedPhoto<HTMLImageElement>;
+const PHOTO_SOURCES: PhotoSource[] = PEXELS_PHOTO_IDS.map((id) => ({ id, url: pexelsImageUrl(id) }));
 
-export type PexelsPhotosState =
-  | { status: 'loading' }
-  | { status: 'done'; photos: PexelsPhoto[]; failedIds: string[] };
-
-function loadImageElement(url: string): Promise<LoadedImage<HTMLImageElement>> {
-  return new Promise((resolve, reject) => {
+function loadImageElement(url: string): Promise<PhotoLoad> {
+  return new Promise((resolve) => {
     const image = new Image();
     image.onload = () =>
-      resolve({ image, naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight });
-    image.onerror = () => reject(new Error(`Could not load ${url}`));
+      resolve(
+        image.naturalWidth > 0 && image.naturalHeight > 0
+          ? { status: 'loaded', image, naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight }
+          : { status: 'failed' },
+      );
+    image.onerror = () => resolve({ status: 'failed' });
     image.src = url;
   });
 }
 
-const PHOTOS_TO_LOAD = PEXELS_PHOTO_IDS.map((id) => ({ id, url: pexelsImageUrl(id) }));
+export function usePexelsPhotos(): { photos: BookPhoto[]; retryPhoto: (photoId: string) => void } {
+  const [loads, setLoads] = useState<Record<string, PhotoLoad>>({});
 
-export function usePexelsPhotos(): PexelsPhotosState {
-  const [state, setState] = useState<PexelsPhotosState>({ status: 'loading' });
-
-  useEffect(() => {
-    let cancelled = false;
-    loadPhotos(PHOTOS_TO_LOAD, loadImageElement).then(({ loaded, failedIds }) => {
-      if (failedIds.length > 0) {
-        console.warn(`Skipped Pexels photos that could not be loaded: ${failedIds.join(', ')}`);
+  const load = useCallback((source: PhotoSource) => {
+    loadImageElement(source.url).then((result) => {
+      if (result.status === 'failed') {
+        console.warn(`Could not load Pexels photo ${source.id}`);
       }
-      if (!cancelled) {
-        setState({ status: 'done', photos: loaded, failedIds });
-      }
+      setLoads((current) => ({ ...current, [source.id]: result }));
     });
-    return () => {
-      cancelled = true;
-    };
   }, []);
 
-  return state;
+  useEffect(() => {
+    PHOTO_SOURCES.forEach(load);
+  }, [load]);
+
+  const retryPhoto = (photoId: string) => {
+    const source = PHOTO_SOURCES.find(({ id }) => id === photoId);
+    if (source) {
+      setLoads((current) => ({ ...current, [photoId]: { status: 'loading' } }));
+      load(source);
+    }
+  };
+
+  return { photos: toBookPhotos(PHOTO_SOURCES, loads), retryPhoto };
 }

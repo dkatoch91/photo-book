@@ -21,10 +21,20 @@ describe('describePage', () => {
 
 describe('photoButtonLabel', () => {
   it('uses the caption when there is one', () => {
-    expect(photoButtonLabel(0, 4, 'Grandma laughing on the porch.')).toBe('Open photo: Grandma laughing on the porch.');
+    expect(photoButtonLabel(0, 4, 'loaded', 'Grandma laughing on the porch.')).toBe(
+      'Open photo: Grandma laughing on the porch.',
+    );
   });
 
   it('numbers the photo when there is no caption yet', () => {
-    expect(photoButtonLabel(1, 4, null)).toBe('Open photo 2 of 4 on this page');
+    expect(photoButtonLabel(1, 4, 'loaded', null)).toBe('Open photo 2 of 4 on this page');
+  });
+
+  it('says when a photo is still loading', () => {
+    expect(photoButtonLabel(1, 4, 'loading', null)).toBe('Photo 2 of 4 is still loading');
+  });
+
+  it('offers a retry when a photo failed to load', () => {
+    expect(photoButtonLabel(2, 4, 'failed', null)).toBe('Photo 3 of 4 could not be loaded. Retry');
   });
 });

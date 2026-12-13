@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { Placement } from './layout/calculateLayout';
-import type { PexelsPhoto } from './photos/usePexelsPhotos';
+import type { BookPhoto } from './photos/bookPhotos';
 import PageCanvas from './PageCanvas';
 import type { FoldSide } from './PageCanvas';
 import type { PageCaption } from './drawCaption';
@@ -8,7 +8,7 @@ import type { PageStyle } from './pageStyle';
 import { prefersReducedMotion } from './prefersReducedMotion';
 import { describePage } from './pageDescription';
 
-export type BookPage = { pageIndex: number; placements: Placement<PexelsPhoto>[]; description: string };
+export type BookPage = { pageIndex: number; placements: Placement<BookPhoto>[]; description: string };
 
 type BookSpreadProps = {
   spreadIndex: number;
