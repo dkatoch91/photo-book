@@ -8,6 +8,8 @@ import { findPhotoAtPoint } from './layout/findPhotoAtPoint';
 import { cornerRadius, drawPhoto, strokeInside, tracePhotoShape } from './drawPhoto';
 import type { PhotoPlacement } from './drawPhoto';
 import { drawPaper } from './drawPaper';
+import { paperInk } from './paperInk';
+import type { PaperInk } from './paperInk';
 import type { PageStyle } from './pageStyle';
 import { prefersReducedMotion } from './prefersReducedMotion';
 import { photoButtonLabel } from './pageDescription';
@@ -20,6 +22,7 @@ type PageCanvasProps = {
   placements: PhotoPlacement[];
   pageWidth: number;
   pageHeight: number;
+  displayScale: number;
   foldSide: FoldSide;
   pageStyle: PageStyle;
   description: string;
@@ -38,7 +41,6 @@ type DragState = {
   overIndex: number | null;
 };
 
-const EMPTY_SLOT_COLOR = '#e4ded2';
 const FOLD_SHADOW_WIDTH = 48;
 const FOLD_SHADOW_COLOR = 'rgba(60, 45, 20, 0.22)';
 const PHOTO_BORDER_WIDTH = 2;
@@ -77,8 +79,13 @@ function useShimmerPhase(active: boolean): number {
   return phase;
 }
 
-function drawEmptySlot(context: CanvasRenderingContext2D, placement: PhotoPlacement, radius: number): void {
-  context.fillStyle = EMPTY_SLOT_COLOR;
+function drawEmptySlot(
+  context: CanvasRenderingContext2D,
+  placement: PhotoPlacement,
+  radius: number,
+  ink: PaperInk,
+): void {
+  context.fillStyle = ink.emptySlot;
   tracePhotoShape(context, placement, radius);
   context.fill();
 }
@@ -115,13 +122,14 @@ function drawPage(
   shimmerPhase: number,
   drag: DragState | null,
   roundedCorners: boolean,
+  ink: PaperInk,
 ): void {
   const activeDrag = drag?.moved ? drag : null;
 
   placements.forEach((placement, index) => {
     const radius = cornerRadius(placement, roundedCorners);
     if (activeDrag?.fromIndex === index) {
-      drawEmptySlot(context, placement, radius);
+      drawEmptySlot(context, placement, radius, ink);
       return;
     }
     drawPhoto(context, placement, radius, shimmerPhase);
@@ -132,7 +140,7 @@ function drawPage(
   });
 
   placements.forEach(({ id, captionBox, maxLines }) =>
-    drawCaption(context, captionBox, maxLines, captionOf(captions, id), shimmerPhase),
+    drawCaption(context, captionBox, maxLines, captionOf(captions, id), shimmerPhase, ink),
   );
 
   const dragged = activeDrag ? placements[activeDrag.fromIndex] : undefined;
@@ -189,6 +197,7 @@ function PageCanvas({
   placements,
   pageWidth,
   pageHeight,
+  displayScale,
   foldSide,
   pageStyle,
   description,
@@ -200,6 +209,8 @@ function PageCanvas({
 }: PageCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
+  const [hoveredCaptionIndex, setHoveredCaptionIndex] = useState<number | null>(null);
+  const [focusedPhotoIndex, setFocusedPhotoIndex] = useState<number | null>(null);
   const laidOut = useMemo(() => layOutWithCaptions(placements), [placements]);
   const captionHitBoxes = useMemo(
     () => laidOut.map(({ id, captionBox }) => ({ id, ...captionBox })),
@@ -234,10 +245,11 @@ function PageCanvas({
   };
 
   const handlePointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
+    const pointer = toPagePoint(event, pageWidth, pageHeight);
     if (!drag) {
+      setHoveredCaptionIndex(findPhotoAtPoint(captionHitBoxes, pointer.x, pointer.y));
       return;
     }
-    const pointer = toPagePoint(event, pageWidth, pageHeight);
     setDrag({
       ...drag,
       pointer,
@@ -260,6 +272,9 @@ function PageCanvas({
 
   const cancelDrag = () => setDrag(null);
   const isDragging = drag !== null;
+  const tooltipIndex = isDragging ? null : (hoveredCaptionIndex ?? focusedPhotoIndex);
+  const tooltipPhoto = tooltipIndex === null ? undefined : laidOut[tooltipIndex];
+  const tooltipCaption = tooltipPhoto && tooltipPhoto.maxLines > 0 ? captionOf(captions, tooltipPhoto.id) : null;
 
   useEffect(() => {
     if (!isDragging) {
@@ -281,11 +296,11 @@ function PageCanvas({
       return;
     }
 
-    const pixelRatio = window.devicePixelRatio || 1;
-    canvas.width = pageWidth * pixelRatio;
-    canvas.height = pageHeight * pixelRatio;
-    context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
-  }, [pageWidth, pageHeight]);
+    const scale = (window.devicePixelRatio || 1) * displayScale;
+    canvas.width = Math.round(pageWidth * scale);
+    canvas.height = Math.round(pageHeight * scale);
+    context.setTransform(scale, 0, 0, scale, 0, 0);
+  }, [pageWidth, pageHeight, displayScale]);
 
   useEffect(() => {
     const context = canvasRef.current?.getContext('2d');
@@ -295,9 +310,9 @@ function PageCanvas({
 
     context.clearRect(0, 0, pageWidth, pageHeight);
     drawPaper(context, pageWidth, pageHeight, pageStyle);
-    drawPage(context, laidOut, captions, shimmerPhase, drag, pageStyle.roundedCorners);
+    drawPage(context, laidOut, captions, shimmerPhase, drag, pageStyle.roundedCorners, paperInk(pageStyle.background));
     drawFoldShadow(context, pageWidth, pageHeight, foldSide);
-  }, [laidOut, captions, shimmerPhase, pageWidth, pageHeight, foldSide, pageStyle, drag]);
+  }, [laidOut, captions, shimmerPhase, pageWidth, pageHeight, displayScale, foldSide, pageStyle, drag]);
 
   return (
     <div style={{ position: 'relative', flex: '1 1 0', minWidth: 0 }}>
@@ -309,6 +324,7 @@ function PageCanvas({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={cancelDrag}
+        onPointerLeave={() => setHoveredCaptionIndex(null)}
         style={{
           display: 'block',
           width: '100%',
@@ -333,6 +349,8 @@ function PageCanvas({
               caption.status === 'done' ? caption.text : null,
             )}
             onClick={() => onSelect(index)}
+            onFocus={(event) => setFocusedPhotoIndex(event.currentTarget.matches(':focus-visible') ? index : null)}
+            onBlur={() => setFocusedPhotoIndex(null)}
             style={boxPosition(photo, pageWidth, pageHeight)}
           />
         );
@@ -349,6 +367,19 @@ function PageCanvas({
             style={boxPosition(captionBox, pageWidth, pageHeight)}
           />
         ))}
+      {tooltipPhoto && tooltipCaption?.status === 'done' && (
+        <div
+          className="caption-tooltip"
+          aria-hidden="true"
+          style={{
+            left: `${(tooltipPhoto.captionBox.x / pageWidth) * 100}%`,
+            top: `${(tooltipPhoto.captionBox.y / pageHeight) * 100}%`,
+            width: `${(tooltipPhoto.captionBox.width / pageWidth) * 100}%`,
+          }}
+        >
+          {tooltipCaption.text}
+        </div>
+      )}
     </div>
   );
 }

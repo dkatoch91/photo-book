@@ -1,7 +1,7 @@
 import type { Box } from './calculateLayout';
 
 export const CAPTION_LINE_HEIGHT = 16;
-export const MAX_CAPTION_LINES = 2;
+export const MAX_CAPTION_LINES = 3;
 export const CAPTION_SIDE_PADDING = 4;
 const CAPTION_TOP_PADDING = 6;
 const CAPTION_BOTTOM_PADDING = 4;

@@ -167,23 +167,19 @@ function PhotoOverlay({
         alignItems: 'center',
         justifyContent: 'center',
         gap: 12,
-        color: 'white',
+        color: 'var(--overlay-text)',
       }}
     >
       <div
         ref={backdropRef}
-        className="overlay-fade-in"
+        className="overlay-backdrop overlay-fade-in"
         aria-hidden="true"
-        style={{
-          position: 'absolute',
-          inset: 0,
-          background: 'rgba(0, 0, 0, 0.75)',
-        }}
       />
       <img
         ref={imageRef}
         src={photo.url}
         alt={alt}
+        className="overlay-image"
         onLoad={growFromPage}
         style={{
           position: 'relative',
@@ -214,9 +210,8 @@ function PhotoOverlay({
         ) : (
           <p
             aria-live="polite"
+            className="overlay-caption"
             style={{
-              margin: 0,
-              fontFamily: 'Georgia, serif',
               opacity: editedCaption || caption?.status === 'done' ? 1 : 0.7,
             }}
           >
@@ -230,7 +225,12 @@ function PhotoOverlay({
           </a>
         </p>
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8, alignItems: 'center' }}>
-          <button onClick={onPrevious ?? undefined} disabled={!onPrevious} aria-label="Previous photo">
+          <button
+            className="icon-button"
+            onClick={onPrevious ?? undefined}
+            disabled={!onPrevious}
+            aria-label="Previous photo"
+          >
             ‹
           </button>
           <label title={editedCaption ? 'Regenerate to choose a tone again' : undefined}>
@@ -258,7 +258,7 @@ function PhotoOverlay({
           <button onClick={regenerate} disabled={isLoading}>
             Regenerate
           </button>
-          <button onClick={onNext ?? undefined} disabled={!onNext} aria-label="Next photo">
+          <button className="icon-button" onClick={onNext ?? undefined} disabled={!onNext} aria-label="Next photo">
             ›
           </button>
           <button autoFocus={!editing} onClick={requestClose} aria-label="Close photo">

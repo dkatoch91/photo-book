@@ -1,17 +1,25 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { Placement } from './layout/calculateLayout';
-import { LAYOUT_TEMPLATES, TEMPLATE_NAMES, isTemplateName } from './layout/templates/layoutTemplates';
+import { LAYOUT_TEMPLATES } from './layout/templates/layoutTemplates';
 import type { TemplateName } from './layout/templates/layoutTemplates';
 import PageStylePanel from './PageStylePanel';
+import TemplatePicker from './controls/TemplatePicker';
+import RangeField from './controls/RangeField';
+import Switch from './controls/Switch';
+import PageNav from './controls/PageNav';
 import { DEFAULT_PAGE_STYLE } from './pageStyle';
 import { reorder } from './layout/reorder';
 import { paginate } from './layout/paginate';
+import { centerContent } from './layout/centerContent';
+import { useBookSize } from './useBookSize';
 import { countSpreads, getSpread, spreadIndexOfPage, spreadLabel } from './layout/getSpread';
 import { useMediaQuery } from './useMediaQuery';
 import { useTheme } from './theme/useTheme';
 import { describePage } from './pageDescription';
 import BookSpread from './BookSpread';
-import type { BookPage } from './BookSpread';
+import type { BookPage, BookSpreadHandle } from './BookSpread';
+import type { PageTurnState, TurnDirection } from './PageTurn';
+import { prefersReducedMotion } from './prefersReducedMotion';
 import PhotoOverlay from './PhotoOverlay';
 import type { PageCaption } from './drawCaption';
 import { useCaptions } from './captions/useCaptions';
@@ -25,11 +33,14 @@ import type { BookPhoto, PhotoStatus } from './photos/bookPhotos';
 
 const PAGE_WIDTH = 400;
 const PAGE_HEIGHT = 520;
-const GAP_STEP = 10;
 const INITIAL_PER_PAGE = 4;
 const MAX_PER_PAGE = 12;
+const MAX_COLUMNS = 6;
+const MAX_GAP = 60;
+const GAP_STEP = 2;
 const NARROW_SCREEN = '(max-width: 720px)';
-const CONTROL_ROW = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '12px 24px' } as const;
+const STACKED_LAYOUT = '(max-width: 799px)';
+const TEMPLATES_WITH_COLUMNS: readonly TemplateName[] = ['grid'];
 
 type LayoutResult =
   | { placements: Placement<BookPhoto>[]; error: null }
@@ -45,10 +56,6 @@ function tryLayout(template: TemplateName, photos: BookPhoto[], columns: number,
     const message = error instanceof Error ? error.message : String(error);
     return { placements: [], error: message };
   }
-}
-
-function templateLabel(name: TemplateName): string {
-  return name[0].toUpperCase() + name.slice(1);
 }
 
 function toPageCaption(
@@ -79,7 +86,14 @@ function App() {
   const [photoOrder, setPhotoOrder] = useState<string[] | null>(null);
   const [firstPageIndex, setFirstPageIndex] = useState(0);
   const pagesPerSpread = useMediaQuery(NARROW_SCREEN) ? 1 : 2;
+  const { stageRef, size: bookSize } = useBookSize(
+    (pagesPerSpread * PAGE_WIDTH) / PAGE_HEIGHT,
+    useMediaQuery(STACKED_LAYOUT),
+  );
   const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
+  const [turn, setTurn] = useState<PageTurnState | null>(null);
+  const turnCountRef = useRef(0);
+  const bookSpreadRef = useRef<BookSpreadHandle>(null);
   const photoElementsRef = useRef(new Map<string, HTMLElement>());
   const registerPhotoElement = useCallback((photoId: string, element: HTMLElement | null) => {
     if (element) {
@@ -99,15 +113,30 @@ function App() {
   const spreadCount = countSpreads(pages.length, pagesPerSpread);
   const currentSpread = Math.min(spreadIndexOfPage(firstPageIndex, pagesPerSpread), Math.max(0, spreadCount - 1));
   const spread = getSpread(pages, currentSpread, pagesPerSpread);
-  const goToSpread = (index: number) => setFirstPageIndex(index * pagesPerSpread);
   const canGoBack = currentSpread > 0;
   const canGoForward = currentSpread < spreadCount - 1;
+  const turnPage = (direction: TurnDirection) => {
+    const target = currentSpread + (direction === 'next' ? 1 : -1);
+    if (turn || target < 0 || target >= spreadCount) {
+      return;
+    }
+    const before = prefersReducedMotion() ? [] : (bookSpreadRef.current?.snapshotPages() ?? []);
+    if (before.length > 0) {
+      turnCountRef.current += 1;
+      setTurn({ id: turnCountRef.current, direction, before });
+    }
+    setFirstPageIndex(target * pagesPerSpread);
+  };
 
-  const layOutPage = (pageIndex: number, photos: BookPhoto[]) => ({
-    pageIndex,
-    description: describePage({ pageNumber: pageIndex + 1, pageCount: pages.length, photoCount: photos.length, template }),
-    ...tryLayout(template, photos, columns, gap),
-  });
+  const layOutPage = (pageIndex: number, photos: BookPhoto[]) => {
+    const layout = tryLayout(template, photos, columns, gap);
+    return {
+      pageIndex,
+      description: describePage({ pageNumber: pageIndex + 1, pageCount: pages.length, photoCount: photos.length, template }),
+      ...layout,
+      placements: centerContent(layout.placements, PAGE_WIDTH, PAGE_HEIGHT),
+    };
+  };
   const layouts = spread
     ? [
         layOutPage(spread.leftPageIndex, spread.left),
@@ -143,6 +172,9 @@ function App() {
 
   const globalIndex = (pageIndex: number, index: number) => pageIndex * perPage + index;
   const selectPhoto = (pageIndex: number, index: number) => {
+    if (turn) {
+      return;
+    }
     const photo = allPhotos[globalIndex(pageIndex, index)];
     if (photo?.status === 'loaded') {
       setSelectedPhotoId(photo.id);
@@ -150,7 +182,10 @@ function App() {
       retryPhoto(photo.id);
     }
   };
-  const swapPhotos = (pageIndex: number, fromIndex: number, toIndex: number) =>
+  const swapPhotos = (pageIndex: number, fromIndex: number, toIndex: number) => {
+    if (turn) {
+      return;
+    }
     setPhotoOrder(
       reorder(
         allPhotos.map(({ id }) => id),
@@ -158,6 +193,7 @@ function App() {
         globalIndex(pageIndex, toIndex),
       ),
     );
+  };
 
   const showPhotoAt = (index: number) => {
     const photo = allPhotos[index];
@@ -175,123 +211,103 @@ function App() {
     }
   };
 
+  const turnPageWithArrows = useEffectEvent((event: KeyboardEvent) => {
+    const isAdjustingControl = event.target instanceof HTMLElement && event.target.matches('input, select, textarea');
+    if (isAdjustingControl) {
+      return;
+    }
+    if (event.key === 'ArrowLeft') {
+      turnPage('previous');
+    } else if (event.key === 'ArrowRight') {
+      turnPage('next');
+    }
+  });
+
   useEffect(() => {
     if (selectedPhotoId) {
       return;
     }
-    const turnPageWithArrows = (event: KeyboardEvent) => {
-      if (event.key === 'ArrowLeft' && currentSpread > 0) {
-        setFirstPageIndex((currentSpread - 1) * pagesPerSpread);
-      } else if (event.key === 'ArrowRight' && currentSpread < spreadCount - 1) {
-        setFirstPageIndex((currentSpread + 1) * pagesPerSpread);
-      }
-    };
-    window.addEventListener('keydown', turnPageWithArrows);
-    return () => window.removeEventListener('keydown', turnPageWithArrows);
-  }, [selectedPhotoId, currentSpread, spreadCount, pagesPerSpread]);
+    const listener = (event: KeyboardEvent) => turnPageWithArrows(event);
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
+  }, [selectedPhotoId]);
 
   return (
-    <div style={{ padding: 'clamp(12px, 4vw, 24px)' }}>
-      <header style={{ ...CONTROL_ROW, justifyContent: 'space-between' }}>
-        <h1>Photo Book Layout</h1>
-        <button onClick={toggleTheme} aria-pressed={theme === 'dark'}>
-          Dark theme
-        </button>
-      </header>
+    <div className="app-shell">
+      <aside className="sidebar" aria-label="Book settings">
+        <h1 className="app-title">
+          <svg className="logo-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <rect width="24" height="24" rx="7" fill="currentColor" />
+            <path
+              d="M12 7.5c-1.6-1.2-3.6-1.6-5.5-1.5v10.5c1.9-.1 3.9.3 5.5 1.5 1.6-1.2 3.6-1.6 5.5-1.5V6c-1.9-.1-3.9.3-5.5 1.5zm0 0v10.5"
+              fill="none"
+              stroke="var(--color-on-accent)"
+              strokeWidth="1.6"
+              strokeLinejoin="round"
+            />
+          </svg>
+          Photo Book
+        </h1>
 
-      <div style={{ ...CONTROL_ROW, marginBottom: 16 }}>
-        <label>
-          Template{' '}
-          <select
-            value={template}
-            onChange={(event) => {
-              if (isTemplateName(event.target.value)) {
-                setTemplate(event.target.value);
-              }
-            }}
-          >
-            {TEMPLATE_NAMES.map((name) => (
-              <option key={name} value={name}>
-                {templateLabel(name)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div>
-          Photos per page: {perPage}{' '}
-          <button
-            onClick={() => setPerPage((n) => Math.max(1, n - 1))}
-            disabled={perPage <= 1}
-            aria-label="Fewer photos per page"
-          >
-            -
-          </button>
-          <button
-            onClick={() => setPerPage((n) => Math.min(MAX_PER_PAGE, n + 1))}
-            disabled={perPage >= MAX_PER_PAGE}
-            aria-label="More photos per page"
-          >
-            +
-          </button>
+        <fieldset className="control-group">
+          <legend className="control-group-title">Layout</legend>
+          <TemplatePicker value={template} onChange={setTemplate} />
+          <RangeField label="Photos per page" value={perPage} min={1} max={MAX_PER_PAGE} onChange={setPerPage} />
+          {TEMPLATES_WITH_COLUMNS.includes(template) && (
+            <RangeField label="Columns" value={columns} min={1} max={MAX_COLUMNS} onChange={setColumns} />
+          )}
+          <RangeField label="Gap" value={gap} min={0} max={MAX_GAP} step={GAP_STEP} unit="px" onChange={setGap} />
+        </fieldset>
+
+        <PageStylePanel style={pageStyle} showDarkPapers={theme === 'dark'} onChange={setPageStyle} />
+
+        <fieldset className="control-group">
+          <legend className="control-group-title">Appearance</legend>
+          <Switch label="Dark theme" checked={theme === 'dark'} onChange={toggleTheme} />
+        </fieldset>
+
+        <footer className="app-footer">Photos from Pexels</footer>
+      </aside>
+
+      <main className="book-area">
+        {error && (
+          <p role="alert" className="notice notice-error">
+            {error}
+          </p>
+        )}
+        {unavailableCaptionIds.length > 0 && (
+          <p role="status" className="notice">
+            {CAPTIONS_UNAVAILABLE}.
+            <button onClick={retryUnavailableCaptions}>Try again</button>
+          </p>
+        )}
+
+        <div className="book-stage" ref={stageRef}>
+          <BookSpread
+            ref={bookSpreadRef}
+            turn={turn}
+            onTurnEnd={() => setTurn(null)}
+            pagesShown={pagesPerSpread}
+            displayWidth={bookSize?.width ?? null}
+            left={left}
+            right={right}
+            pageWidth={PAGE_WIDTH}
+            pageHeight={PAGE_HEIGHT}
+            pageStyle={pageStyle}
+            captions={pageCaptions}
+            onRetryCaption={retryCaption}
+            onSelect={selectPhoto}
+            onReorder={swapPhotos}
+            registerPhotoElement={registerPhotoElement}
+          />
         </div>
-        <div title={template === 'grid' ? undefined : 'Only the grid template uses columns'}>
-          Columns: {columns}{' '}
-          <button
-            onClick={() => setColumns((n) => Math.max(1, n - 1))}
-            disabled={template !== 'grid'}
-            aria-label="Fewer columns"
-          >
-            -
-          </button>
-          <button onClick={() => setColumns((n) => n + 1)} disabled={template !== 'grid'} aria-label="More columns">
-            +
-          </button>
-        </div>
-        <div>
-          Gap: {gap}{' '}
-          <button onClick={() => setGap((n) => Math.max(0, n - GAP_STEP))} aria-label="Smaller gap">
-            -
-          </button>
-          <button onClick={() => setGap((n) => n + GAP_STEP)} aria-label="Larger gap">
-            +
-          </button>
-        </div>
-      </div>
 
-      <PageStylePanel style={pageStyle} onChange={setPageStyle} />
-
-      {error && <p style={{ color: 'var(--error)' }}>{error}</p>}
-      {unavailableCaptionIds.length > 0 && (
-        <p role="status" style={{ ...CONTROL_ROW, justifyContent: 'center', gap: 12, marginBottom: 12 }}>
-          {CAPTIONS_UNAVAILABLE}.
-          <button onClick={retryUnavailableCaptions}>Try again</button>
-        </p>
-      )}
-
-      <BookSpread
-        spreadIndex={currentSpread}
-        pagesShown={pagesPerSpread}
-        left={left}
-        right={right}
-        pageWidth={PAGE_WIDTH}
-        pageHeight={PAGE_HEIGHT}
-        pageStyle={pageStyle}
-        captions={pageCaptions}
-        onRetryCaption={retryCaption}
-        onSelect={selectPhoto}
-        onReorder={swapPhotos}
-        registerPhotoElement={registerPhotoElement}
-      />
-
-      <div style={{ ...CONTROL_ROW, justifyContent: 'center', gap: 16, marginTop: 16 }}>
-        <button onClick={() => goToSpread(currentSpread - 1)} disabled={!canGoBack} aria-label="Previous pages">
-          ← Previous
-        </button>
-        <span aria-live="polite">{spread ? spreadLabel(spread, pages.length) : ''}</span>
-        <button onClick={() => goToSpread(currentSpread + 1)} disabled={!canGoForward} aria-label="Next pages">
-          Next →
-        </button>
-      </div>
+        <PageNav
+          label={spread ? spreadLabel(spread, pages.length) : ''}
+          onPrevious={canGoBack ? () => turnPage('previous') : null}
+          onNext={canGoForward ? () => turnPage('next') : null}
+        />
+      </main>
 
       {selectedPhoto && (
         <PhotoOverlay
@@ -310,8 +326,6 @@ function App() {
           onClose={closeOverlay}
         />
       )}
-
-      <footer style={{ marginTop: 16, fontSize: 14, color: 'var(--text)' }}>Photos from Pexels</footer>
     </div>
   );
 }
