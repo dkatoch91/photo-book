@@ -4,6 +4,7 @@ export type PaperInk = {
   shimmerHighlight: string;
   retry: string;
   emptySlot: string;
+  plate: string | null;
 };
 
 export const LIGHT_PAPER_INK: PaperInk = {
@@ -12,6 +13,7 @@ export const LIGHT_PAPER_INK: PaperInk = {
   shimmerHighlight: '#f9f6ef',
   retry: '#a0522d',
   emptySlot: '#e4ded2',
+  plate: null,
 };
 
 export const DARK_PAPER_INK: PaperInk = {
@@ -20,7 +22,13 @@ export const DARK_PAPER_INK: PaperInk = {
   shimmerHighlight: 'rgba(255, 255, 255, 0.24)',
   retry: '#f2a27a',
   emptySlot: 'rgba(255, 255, 255, 0.08)',
+  plate: null,
 };
+
+const AA_TEXT = 4.5;
+const AA_GRAPHIC = 3;
+const LIGHT_PLATE = '#fdfbf6';
+const DARK_PLATE = '#1d1b18';
 
 const HEX_COLOR = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 
@@ -51,8 +59,23 @@ export function contrastRatio(first: string, second: string): number | null {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
+function readsOn(ink: PaperInk, background: string): boolean {
+  return (
+    (contrastRatio(ink.caption, background) ?? 0) >= AA_TEXT &&
+    (contrastRatio(ink.retry, background) ?? 0) >= AA_GRAPHIC
+  );
+}
+
+// On mid-tone papers neither ink reaches AA, so captions there sit on a plate in the ink's own paper colour.
 export function paperInk(background: string): PaperInk {
   const withDarkInk = contrastRatio(LIGHT_PAPER_INK.caption, background);
   const withLightInk = contrastRatio(DARK_PAPER_INK.caption, background);
-  return withDarkInk !== null && withLightInk !== null && withLightInk > withDarkInk ? DARK_PAPER_INK : LIGHT_PAPER_INK;
+  if (withDarkInk === null || withLightInk === null) {
+    return LIGHT_PAPER_INK;
+  }
+  const ink = withLightInk > withDarkInk ? DARK_PAPER_INK : LIGHT_PAPER_INK;
+  if (readsOn(ink, background)) {
+    return ink;
+  }
+  return { ...ink, plate: ink === DARK_PAPER_INK ? DARK_PLATE : LIGHT_PLATE };
 }

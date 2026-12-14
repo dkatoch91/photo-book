@@ -331,3 +331,96 @@ describe('reordering in the enlarged view', () => {
     expect(position.getAttribute('aria-live')).toBe('polite');
   });
 });
+
+describe('caption tooltip', () => {
+  beforeEach(() => {
+    stubBrowserApis();
+    vi.stubGlobal('fetch', captionPerPhoto());
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function tooltip(): HTMLElement | null {
+    return document.querySelector<HTMLElement>('.caption-tooltip');
+  }
+
+  function firstPageCanvas(): HTMLCanvasElement {
+    const canvas = document.querySelector<HTMLCanvasElement>('canvas[role="img"]');
+    if (!canvas) {
+      throw new Error('No page canvas');
+    }
+    Object.defineProperty(canvas, 'clientWidth', { value: 400, configurable: true });
+    Object.defineProperty(canvas, 'clientHeight', { value: 520, configurable: true });
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({ x: 0, y: 0, width: 400, height: 520 }));
+    return canvas;
+  }
+
+  function hoverFirstCaption(canvas: HTMLCanvasElement): HTMLElement {
+    for (let y = 0; y < 520; y += 2) {
+      fireEvent.pointerMove(canvas, { clientX: 100, clientY: y });
+      const shown = tooltip();
+      if (shown) {
+        return shown;
+      }
+    }
+    throw new Error('No caption found under the pointer');
+  }
+
+  it('shows the full caption when a photo gets keyboard focus', async () => {
+    await renderApp();
+
+    act(() => photoButton('1000').focus());
+
+    expect(tooltip()?.textContent).toBe('Caption for 1000');
+  });
+
+  it('closes on Escape without moving focus, and shows again when focus comes back', async () => {
+    await renderApp();
+    act(() => photoButton('1000').focus());
+
+    fireEvent.keyDown(photoButton('1000'), { key: 'Escape' });
+
+    expect(tooltip()).toBeNull();
+    expect(document.activeElement).toBe(photoButton('1000'));
+
+    act(() => photoButton('1000').blur());
+    act(() => photoButton('1000').focus());
+    expect(tooltip()?.textContent).toBe('Caption for 1000');
+  });
+
+  it('closes a hovered tooltip on Escape without the pointer moving', async () => {
+    await renderApp();
+    hoverFirstCaption(firstPageCanvas());
+
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+
+    expect(tooltip()).toBeNull();
+  });
+
+  it('stays open while the pointer moves from the caption onto the tooltip', async () => {
+    await renderApp();
+    const canvas = firstPageCanvas();
+    const shown = hoverFirstCaption(canvas);
+
+    fireEvent.pointerOut(canvas, { relatedTarget: shown });
+    fireEvent.pointerOver(shown, { relatedTarget: canvas });
+
+    expect(tooltip()).toBe(shown);
+  });
+
+  it('closes once the pointer leaves the tooltip for somewhere else', async () => {
+    await renderApp();
+    const canvas = firstPageCanvas();
+    const shown = hoverFirstCaption(canvas);
+    fireEvent.pointerOut(canvas, { relatedTarget: shown });
+    fireEvent.pointerOver(shown, { relatedTarget: canvas });
+
+    fireEvent.pointerOut(shown, { relatedTarget: document.body });
+
+    expect(tooltip()).toBeNull();
+  });
+});

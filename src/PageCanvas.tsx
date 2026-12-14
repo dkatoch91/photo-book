@@ -237,6 +237,8 @@ function PageCanvas({
   const [drag, setDrag] = useState<DragState | null>(null);
   const [hoveredCaptionIndex, setHoveredCaptionIndex] = useState<number | null>(null);
   const [focusedPhotoIndex, setFocusedPhotoIndex] = useState<number | null>(null);
+  const [dismissedTooltipIndex, setDismissedTooltipIndex] = useState<number | null>(null);
+  const tooltipRef = useRef<HTMLDivElement>(null);
   const [hoveredPhotoIndex, setHoveredPhotoIndex] = useState<number | null>(null);
   const laidOut = useMemo(() => layOutWithCaptions(placements), [placements]);
   const captionHitBoxes = useMemo(
@@ -274,7 +276,11 @@ function PageCanvas({
   const handlePointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
     const pointer = toPagePoint(event, pageWidth, pageHeight);
     if (!drag) {
-      setHoveredCaptionIndex(findPhotoAtPoint(captionHitBoxes, pointer.x, pointer.y));
+      const captionIndex = findPhotoAtPoint(captionHitBoxes, pointer.x, pointer.y);
+      if (captionIndex !== hoveredCaptionIndex) {
+        setHoveredCaptionIndex(captionIndex);
+        setDismissedTooltipIndex(null);
+      }
       setHoveredPhotoIndex(findPhotoAtPoint(laidOut, pointer.x, pointer.y));
       return;
     }
@@ -317,9 +323,26 @@ function PageCanvas({
     }
   };
   const isDragging = drag !== null;
-  const tooltipIndex = isDragging ? null : (hoveredCaptionIndex ?? focusedPhotoIndex);
+  const wantedTooltipIndex = isDragging ? null : (hoveredCaptionIndex ?? focusedPhotoIndex);
+  const tooltipIndex = wantedTooltipIndex === dismissedTooltipIndex ? null : wantedTooltipIndex;
   const tooltipPhoto = tooltipIndex === null ? undefined : laidOut[tooltipIndex];
   const tooltipCaption = tooltipPhoto && tooltipPhoto.maxLines > 0 ? captionOf(captions, tooltipPhoto.id) : null;
+
+  useEffect(() => {
+    if (tooltipIndex === null) {
+      return;
+    }
+    const dismissOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setDismissedTooltipIndex(tooltipIndex);
+      }
+    };
+    window.addEventListener('keydown', dismissOnEscape);
+    return () => window.removeEventListener('keydown', dismissOnEscape);
+  }, [tooltipIndex]);
+
+  const isOnTooltip = (target: EventTarget | null) =>
+    target instanceof Node && (tooltipRef.current?.contains(target) ?? false);
 
   useEffect(() => {
     if (!isDragging) {
@@ -369,9 +392,11 @@ function PageCanvas({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={cancelDrag}
-        onPointerLeave={() => {
-          setHoveredCaptionIndex(null);
+        onPointerLeave={(event) => {
           setHoveredPhotoIndex(null);
+          if (!isOnTooltip(event.relatedTarget)) {
+            setHoveredCaptionIndex(null);
+          }
         }}
         style={{
           display: 'block',
@@ -421,8 +446,14 @@ function PageCanvas({
               aria-keyshortcuts={laidOut.length > 1 ? `${MOVE_SHORTCUTS[-1]} ${MOVE_SHORTCUTS[1]}` : undefined}
               onClick={() => onSelect(index)}
               onKeyDown={moveWithAltArrows(index)}
-              onFocus={(event) => setFocusedPhotoIndex(event.currentTarget.matches(':focus-visible') ? index : null)}
-              onBlur={() => setFocusedPhotoIndex(null)}
+              onFocus={(event) => {
+                setFocusedPhotoIndex(event.currentTarget.matches(':focus-visible') ? index : null);
+                setDismissedTooltipIndex(null);
+              }}
+              onBlur={() => {
+                setFocusedPhotoIndex(null);
+                setDismissedTooltipIndex(null);
+              }}
             />
             {laidOut.length > 1 && (
               <div className="move-controls">
@@ -447,7 +478,14 @@ function PageCanvas({
         ))}
       {tooltipPhoto && tooltipCaption?.status === 'done' && (
         <div
+          ref={tooltipRef}
           className="caption-tooltip"
+          onClick={() => tooltipIndex !== null && onSelect(tooltipIndex)}
+          onPointerLeave={(event) => {
+            if (event.relatedTarget !== canvasRef.current) {
+              setHoveredCaptionIndex(null);
+            }
+          }}
           aria-hidden="true"
           style={{
             left: `${(tooltipPhoto.captionBox.x / pageWidth) * 100}%`,

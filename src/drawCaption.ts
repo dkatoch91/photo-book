@@ -18,6 +18,7 @@ const SHIMMER_BAR_HEIGHT = 9;
 const SHIMMER_BAR_WIDTHS = [0.85, 0.55];
 const RETRY_ICON = '↻';
 const RETRY_FONT = '16px system-ui, sans-serif';
+const PLATE_RADIUS = 4;
 
 function captionFontSize(boxWidth: number): number {
   return (CAPTION_FONT_SIZES.find(({ minWidth }) => boxWidth >= minWidth) ?? CAPTION_FONT_SIZES[0]).size;
@@ -70,6 +71,13 @@ function drawRetryIcon(context: CanvasRenderingContext2D, box: Box, ink: PaperIn
   context.fillText(RETRY_ICON, box.x + box.width / 2, box.y + Math.min(box.height, CAPTION_LINE_HEIGHT) / 2);
 }
 
+function drawPlate(context: CanvasRenderingContext2D, box: Box, plate: string): void {
+  context.fillStyle = plate;
+  context.beginPath();
+  context.roundRect(box.x, box.y, box.width, box.height, PLATE_RADIUS);
+  context.fill();
+}
+
 export function drawCaption(
   context: CanvasRenderingContext2D,
   box: Box,
@@ -80,6 +88,9 @@ export function drawCaption(
 ): void {
   if (maxLines < 1 || caption.status === 'none') {
     return;
+  }
+  if (ink.plate) {
+    drawPlate(context, box, ink.plate);
   }
   if (caption.status === 'done') {
     drawText(context, box, maxLines, caption.text, ink);
