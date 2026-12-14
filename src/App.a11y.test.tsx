@@ -264,3 +264,70 @@ describe('live region', () => {
     expect(liveRegion().textContent).toBe('Captions unavailable');
   });
 });
+
+describe('reordering in the enlarged view', () => {
+  beforeEach(() => {
+    stubBrowserApis();
+    vi.stubGlobal('fetch', captionPerPhoto());
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  async function enlarge(photoId: string): Promise<HTMLElement> {
+    await renderApp();
+    act(() => photoButton(photoId).click());
+    return screen.getByRole('dialog');
+  }
+
+  it('shows the photo position on its page', async () => {
+    const dialog = await enlarge('1001');
+
+    expect(within(dialog).getByText('Position 2 of 4 on this page')).toBeTruthy();
+  });
+
+  it('moves the enlarged photo earlier, keeps it open and keeps focus on the button', async () => {
+    const dialog = await enlarge('1001');
+    const button = within(dialog).getByRole('button', { name: 'Move earlier' });
+    button.focus();
+
+    act(() => button.click());
+
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(within(dialog).getByText('Position 1 of 4 on this page')).toBeTruthy();
+    expect(photoOrderOnPage().slice(0, 4)).toEqual(['1001', '1000', '1002', '1003']);
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('moves the enlarged photo later', async () => {
+    const dialog = await enlarge('1001');
+
+    act(() => within(dialog).getByRole('button', { name: 'Move later' }).click());
+
+    expect(photoOrderOnPage().slice(0, 4)).toEqual(['1000', '1002', '1001', '1003']);
+  });
+
+  it('marks Move later unavailable for the last photo on the page without disabling it', async () => {
+    const dialog = await enlarge('1003');
+    const button = within(dialog).getByRole('button', { name: 'Move later' });
+
+    act(() => button.click());
+
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.hasAttribute('disabled')).toBe(false);
+    expect(photoOrderOnPage().slice(0, 4)).toEqual(['1000', '1001', '1002', '1003']);
+  });
+
+  it('announces the new position inside the dialog', async () => {
+    const dialog = await enlarge('1001');
+
+    act(() => within(dialog).getByRole('button', { name: 'Move later' }).click());
+
+    const position = within(dialog).getByText('Position 3 of 4 on this page');
+    expect(position.getAttribute('aria-live')).toBe('polite');
+  });
+});

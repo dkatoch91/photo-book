@@ -21,6 +21,10 @@ export function movedMessage(toIndex: number, count: number): string {
   return `Moved to position ${toIndex + 1} of ${count}`;
 }
 
+export function positionOnPage(index: number, count: number): string {
+  return `Position ${index + 1} of ${count} on this page`;
+}
+
 export function bookStatusMessage({ photos, captions, captionsUnavailable }: BookStatus): string {
   const loadingPhotos = countOf(photos, 'loading');
   const failedPhotos = countOf(photos, 'failed');

@@ -8,7 +8,7 @@ import RangeField from './controls/RangeField';
 import Switch from './controls/Switch';
 import PageNav from './controls/PageNav';
 import { DEFAULT_PAGE_STYLE } from './pageStyle';
-import { reorder } from './layout/reorder';
+import { neighbourIndex, reorder } from './layout/reorder';
 import { paginate } from './layout/paginate';
 import { centerContent } from './layout/centerContent';
 import { useBookSize } from './useBookSize';
@@ -212,6 +212,16 @@ function App() {
       setFirstPageIndex(Math.floor(index / perPage));
     }
   };
+  const selectedPageIndex = Math.floor(selectedIndex / perPage);
+  const selectedPosition = selectedPhoto
+    ? { index: selectedIndex % perPage, count: pages[selectedPageIndex]?.length ?? 0 }
+    : null;
+  const moveSelectedPhoto = (step: -1 | 1) => {
+    const target = selectedPosition && neighbourIndex(selectedPosition.index, step, selectedPosition.count);
+    if (selectedPosition && target !== null) {
+      swapPhotos(selectedPageIndex, selectedPosition.index, target);
+    }
+  };
   const previousPhotoIndex = adjacentLoadedIndex(allPhotos, selectedIndex, -1);
   const nextPhotoIndex = adjacentLoadedIndex(allPhotos, selectedIndex, 1);
   const closeOverlay = () => {
@@ -326,6 +336,8 @@ function App() {
       {selectedPhoto && (
         <PhotoOverlay
           photo={selectedPhoto}
+          position={selectedPosition}
+          onMove={moveSelectedPhoto}
           caption={entries[selectedPhoto.id]}
           editedCaption={edits[selectedPhoto.id]}
           onSaveEdit={(text) => saveEdit(selectedPhoto.id, text)}

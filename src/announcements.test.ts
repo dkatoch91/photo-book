@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { bookStatusMessage, liveRegionText, movedMessage } from './announcements';
+import { bookStatusMessage, liveRegionText, movedMessage, positionOnPage } from './announcements';
 import type { BookStatus } from './announcements';
 
 const READY: BookStatus = { photos: ['loaded', 'loaded'], captions: ['done', 'done'], captionsUnavailable: false };
@@ -7,6 +7,12 @@ const READY: BookStatus = { photos: ['loaded', 'loaded'], captions: ['done', 'do
 describe('movedMessage', () => {
   it('gives the new position counted from 1', () => {
     expect(movedMessage(2, 4)).toBe('Moved to position 3 of 4');
+  });
+});
+
+describe('positionOnPage', () => {
+  it('counts from 1', () => {
+    expect(positionOnPage(0, 4)).toBe('Position 1 of 4 on this page');
   });
 });
 

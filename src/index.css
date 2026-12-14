@@ -18,6 +18,13 @@
   --color-error: light-dark(#b91c1c, #f87171);
   --color-error-soft: light-dark(#fdecec, #3a1d1d);
   --focus-ring: var(--color-accent);
+  /* On the book the ring sits on paper and photos of any colour, so it has two tones: one always contrasts. */
+  --focus-ring-inner: #ffffff;
+  --focus-ring-outer: #111214;
+  /* Edges that identify a control (form fields, switch tracks, swatches): 3:1 or more on every surface. */
+  --color-control-border: light-dark(#857f73, #80848e);
+  --color-switch-track: var(--color-control-border);
+  --color-switch-knob: #ffffff;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -42,7 +49,7 @@
     0 30px 80px 8px light-dark(transparent, rgba(0, 0, 0, 0.7)),
     0 0 140px 24px light-dark(transparent, rgba(168, 176, 255, 0.07));
 
-  --color-swatch-border: light-dark(rgba(0, 0, 0, 0.22), rgba(255, 255, 255, 0.45));
+  --color-swatch-border: var(--color-control-border);
   --overlay-backdrop: light-dark(rgba(20, 16, 10, 0.78), rgba(0, 0, 0, 0.88));
   --overlay-text: #f5f3ef;
   --overlay-image-edge: light-dark(transparent, rgba(255, 255, 255, 0.1));
@@ -320,7 +327,7 @@ input:not([type]) {
   font-size: 13px;
   color: var(--color-text);
   background: var(--color-surface-raised);
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-control-border);
   border-radius: var(--radius-sm);
   padding: 5px 8px;
 }
@@ -328,6 +335,26 @@ input:not([type]) {
 :focus-visible {
   outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
+}
+
+/* Drawn inside the photo so the book's clipped edge can't cut it off. */
+.book .hit-target:focus-visible {
+  outline: 3px solid var(--focus-ring-outer);
+  outline-offset: -3px;
+  box-shadow: inset 0 0 0 5px var(--focus-ring-inner);
+}
+
+.book .move-button:focus-visible {
+  outline: 2px solid var(--focus-ring-outer);
+  outline-offset: 2px;
+  box-shadow:
+    0 0 0 2px var(--focus-ring-inner),
+    var(--shadow-md);
+}
+
+button[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .hit-target {
@@ -397,11 +424,6 @@ input:not([type]) {
   background: var(--color-accent-hover);
 }
 
-.move-button[aria-disabled='true'] {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
 .move-button svg {
   width: 16px;
   height: 16px;
@@ -437,9 +459,14 @@ input:not([type]) {
 }
 
 .segmented button[aria-pressed='true'] {
-  color: var(--color-accent);
-  background: var(--color-surface-raised);
+  color: var(--color-on-accent);
+  background: var(--color-accent);
   box-shadow: var(--shadow-sm);
+}
+
+.segmented button[aria-pressed='true']:hover:not(:disabled) {
+  color: var(--color-on-accent);
+  background: var(--color-accent-hover);
 }
 
 .segmented svg {
@@ -545,7 +572,7 @@ input:not([type]) {
   height: 20px;
   margin: 0;
   border-radius: var(--radius-full);
-  background: var(--color-border-strong);
+  background: var(--color-switch-track);
   cursor: pointer;
   transition: background-color 150ms ease;
 }
@@ -558,7 +585,7 @@ input:not([type]) {
   width: 16px;
   height: 16px;
   border-radius: var(--radius-full);
-  background: #fff;
+  background: var(--color-switch-knob);
   box-shadow: var(--shadow-sm);
   transition: transform 150ms ease;
 }
@@ -568,6 +595,7 @@ input:not([type]) {
 }
 
 .switch input:checked::after {
+  background: var(--color-on-accent);
   transform: translateX(14px);
 }
 
@@ -662,6 +690,15 @@ input:not([type]) {
   box-shadow:
     0 0 0 1px var(--overlay-image-edge),
     0 24px 60px rgba(0, 0, 0, 0.5);
+}
+
+.overlay-move {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  font-size: 14px;
 }
 
 .overlay-caption {
