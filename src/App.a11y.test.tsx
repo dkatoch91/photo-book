@@ -1,13 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
 import type { AxeResults, Result } from 'axe-core';
 import App from './App';
 import type { BookPhoto } from './photos/bookPhotos';
 
 const PHOTO_COUNT = 10;
-const CAPTION = 'A quiet harbour at dawn, boats resting on still water';
 const WCAG_AA_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 vi.mock('./photos/usePexelsPhotos', () => ({
@@ -29,6 +28,39 @@ vi.mock('./photos/usePexelsPhotos', () => ({
 
 function captionServer(body: object, status = 200): typeof fetch {
   return () => Promise.resolve(new Response(JSON.stringify(body), { status }));
+}
+
+function captionPerPhoto(): typeof fetch {
+  return (_, init) => {
+    const { photoId } = JSON.parse(String(init?.body)) as { photoId: string };
+    return Promise.resolve(new Response(JSON.stringify({ caption: `Caption for ${photoId}` })));
+  };
+}
+
+function photoButton(photoId: string): HTMLElement {
+  return screen.getByRole('button', { name: `Open photo: Caption for ${photoId}` });
+}
+
+function moveButton(photoId: string, name: 'Move earlier' | 'Move later'): HTMLElement {
+  const slot = photoButton(photoId).parentElement;
+  if (!slot) {
+    throw new Error(`Photo ${photoId} has no slot`);
+  }
+  return within(slot).getByRole('button', { name });
+}
+
+function photoOrderOnPage(): string[] {
+  return screen
+    .getAllByRole('button', { name: /^Open photo: Caption for / })
+    .map((button) => button.getAttribute('aria-label')?.replace('Open photo: Caption for ', '') ?? '');
+}
+
+function liveRegion(): HTMLElement {
+  const region = document.querySelector<HTMLElement>('#book-announcer');
+  if (!region) {
+    throw new Error('The live region is missing');
+  }
+  return region;
 }
 
 function stubBrowserApis(): void {
@@ -74,7 +106,7 @@ describe('accessibility (axe-core, WCAG 2.2 AA)', () => {
   });
 
   it('has no violations on the book with captions loaded', async () => {
-    vi.stubGlobal('fetch', captionServer({ caption: CAPTION }));
+    vi.stubGlobal('fetch', captionPerPhoto());
     await renderApp();
 
     expect(describeViolations((await auditPage()).violations)).toEqual([]);
@@ -89,12 +121,146 @@ describe('accessibility (axe-core, WCAG 2.2 AA)', () => {
   });
 
   it('has no violations with a photo enlarged', async () => {
-    vi.stubGlobal('fetch', captionServer({ caption: CAPTION }));
+    vi.stubGlobal('fetch', captionPerPhoto());
     await renderApp();
 
     act(() => screen.getAllByRole('button', { name: /^Open photo/ })[0].click());
 
     expect(screen.getByRole('dialog')).toBeTruthy();
     expect(describeViolations((await auditPage()).violations)).toEqual([]);
+  });
+});
+
+describe('reordering without dragging', () => {
+  beforeEach(() => {
+    stubBrowserApis();
+    vi.stubGlobal('fetch', captionPerPhoto());
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('moves a photo later with its Move later button and keeps focus on that button', async () => {
+    await renderApp();
+    const button = moveButton('1000', 'Move later');
+    button.focus();
+
+    act(() => button.click());
+
+    expect(photoOrderOnPage().slice(0, 4)).toEqual(['1001', '1000', '1002', '1003']);
+    expect(document.activeElement).toBe(moveButton('1000', 'Move later'));
+  });
+
+  it('moves a photo earlier with its Move earlier button', async () => {
+    await renderApp();
+
+    act(() => moveButton('1002', 'Move earlier').click());
+
+    expect(photoOrderOnPage().slice(0, 4)).toEqual(['1000', '1002', '1001', '1003']);
+  });
+
+  it.each([
+    ['ArrowRight', ['1001', '1000', '1002', '1003']],
+    ['ArrowDown', ['1001', '1000', '1002', '1003']],
+  ])('moves the focused photo later with Alt+%s and keeps focus on it', async (key, order) => {
+    await renderApp();
+    photoButton('1000').focus();
+
+    fireEvent.keyDown(photoButton('1000'), { key, altKey: true });
+
+    expect(photoOrderOnPage().slice(0, 4)).toEqual(order);
+    expect(document.activeElement).toBe(photoButton('1000'));
+  });
+
+  it.each(['ArrowLeft', 'ArrowUp'])('moves the focused photo earlier with Alt+%s', async (key) => {
+    await renderApp();
+    photoButton('1001').focus();
+
+    fireEvent.keyDown(photoButton('1001'), { key, altKey: true });
+
+    expect(photoOrderOnPage().slice(0, 4)).toEqual(['1001', '1000', '1002', '1003']);
+    expect(document.activeElement).toBe(photoButton('1001'));
+  });
+
+  it('does not reorder on an arrow key without Alt', async () => {
+    await renderApp();
+    photoButton('1001').focus();
+
+    fireEvent.keyDown(photoButton('1001'), { key: 'ArrowLeft' });
+
+    expect(photoOrderOnPage().slice(0, 4)).toEqual(['1000', '1001', '1002', '1003']);
+  });
+
+  it('marks Move earlier unavailable on the first photo and keeps focus when it is pressed', async () => {
+    await renderApp();
+    const button = moveButton('1000', 'Move earlier');
+    button.focus();
+
+    act(() => button.click());
+
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.hasAttribute('disabled')).toBe(false);
+    expect(photoOrderOnPage().slice(0, 4)).toEqual(['1000', '1001', '1002', '1003']);
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('marks Move later unavailable once a photo reaches the last position, keeping focus', async () => {
+    await renderApp();
+    const button = moveButton('1002', 'Move later');
+    button.focus();
+
+    act(() => button.click());
+
+    const moved = moveButton('1002', 'Move later');
+    expect(photoOrderOnPage().slice(0, 4)).toEqual(['1000', '1001', '1003', '1002']);
+    expect(moved.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(moved);
+  });
+
+  it('announces the new position', async () => {
+    await renderApp();
+
+    act(() => moveButton('1000', 'Move later').click());
+
+    expect(liveRegion().textContent?.trim()).toBe('Moved to position 2 of 4');
+  });
+});
+
+describe('live region', () => {
+  beforeEach(stubBrowserApis);
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('is a polite status region that stays on the page while its text changes', async () => {
+    let answerCaptions: () => void = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answerCaptions = resolve;
+    });
+    const respond = captionPerPhoto();
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => answered.then(() => respond(input, init)));
+
+    await renderApp();
+    const region = liveRegion();
+    expect(region.getAttribute('role')).toBe('status');
+    expect(region.textContent).toBe('Loading captions…');
+
+    await act(async () => answerCaptions());
+
+    expect(liveRegion()).toBe(region);
+    expect(region.textContent).toBe('Captions ready');
+  });
+
+  it('announces when captions are unavailable', async () => {
+    vi.stubGlobal('fetch', captionServer({}, 502));
+    await renderApp();
+
+    expect(liveRegion().textContent).toBe('Captions unavailable');
   });
 });
