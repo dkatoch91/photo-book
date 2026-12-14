@@ -8,7 +8,7 @@ import RangeField from './controls/RangeField';
 import Switch from './controls/Switch';
 import PageNav from './controls/PageNav';
 import { DEFAULT_PAGE_STYLE } from './pageStyle';
-import { reorder } from './layout/reorder';
+import { neighbourIndex, reorder } from './layout/reorder';
 import { paginate } from './layout/paginate';
 import { centerContent } from './layout/centerContent';
 import { useBookSize } from './useBookSize';
@@ -16,6 +16,8 @@ import { countSpreads, getSpread, spreadIndexOfPage, spreadLabel } from './layou
 import { useMediaQuery } from './useMediaQuery';
 import { useTheme } from './theme/useTheme';
 import { describePage } from './pageDescription';
+import { bookStatusMessage, liveRegionText, movedMessage } from './announcements';
+import type { MoveAnnouncement } from './announcements';
 import BookSpread from './BookSpread';
 import type { BookPage, BookSpreadHandle } from './BookSpread';
 import type { PageTurnState, TurnDirection } from './PageTurn';
@@ -92,6 +94,7 @@ function App() {
   );
   const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
   const [turn, setTurn] = useState<PageTurnState | null>(null);
+  const [lastMove, setLastMove] = useState<MoveAnnouncement | null>(null);
   const turnCountRef = useRef(0);
   const bookSpreadRef = useRef<BookSpreadHandle>(null);
   const photoElementsRef = useRef(new Map<string, HTMLElement>());
@@ -163,6 +166,11 @@ function App() {
       return entry?.status === 'error' && entry.unavailable && edits[id] === undefined;
     });
   const retryUnavailableCaptions = () => unavailableCaptionIds.forEach(retryCaption);
+  const bookStatus = bookStatusMessage({
+    photos: visiblePhotos.map(({ status }) => status),
+    captions: visiblePhotos.map(({ id }) => pageCaptions[id].status),
+    captionsUnavailable: unavailableCaptionIds.length > 0,
+  });
 
   useEffect(() => {
     if (visiblePhotoKey) {
@@ -193,6 +201,8 @@ function App() {
         globalIndex(pageIndex, toIndex),
       ),
     );
+    const message = movedMessage(toIndex, pages[pageIndex]?.length ?? 0);
+    setLastMove((previous) => ({ message, status: bookStatus, count: (previous?.count ?? 0) + 1 }));
   };
 
   const showPhotoAt = (index: number) => {
@@ -200,6 +210,16 @@ function App() {
     if (photo) {
       setSelectedPhotoId(photo.id);
       setFirstPageIndex(Math.floor(index / perPage));
+    }
+  };
+  const selectedPageIndex = Math.floor(selectedIndex / perPage);
+  const selectedPosition = selectedPhoto
+    ? { index: selectedIndex % perPage, count: pages[selectedPageIndex]?.length ?? 0 }
+    : null;
+  const moveSelectedPhoto = (step: -1 | 1) => {
+    const target = selectedPosition && neighbourIndex(selectedPosition.index, step, selectedPosition.count);
+    if (selectedPosition && target !== null) {
+      swapPhotos(selectedPageIndex, selectedPosition.index, target);
     }
   };
   const previousPhotoIndex = adjacentLoadedIndex(allPhotos, selectedIndex, -1);
@@ -213,7 +233,7 @@ function App() {
 
   const turnPageWithArrows = useEffectEvent((event: KeyboardEvent) => {
     const isAdjustingControl = event.target instanceof HTMLElement && event.target.matches('input, select, textarea');
-    if (isAdjustingControl) {
+    if (isAdjustingControl || event.altKey || event.defaultPrevented) {
       return;
     }
     if (event.key === 'ArrowLeft') {
@@ -276,11 +296,15 @@ function App() {
           </p>
         )}
         {unavailableCaptionIds.length > 0 && (
-          <p role="status" className="notice">
+          <p className="notice">
             {CAPTIONS_UNAVAILABLE}.
             <button onClick={retryUnavailableCaptions}>Try again</button>
           </p>
         )}
+
+        <p id="book-announcer" className="visually-hidden" role="status">
+          {liveRegionText(bookStatus, lastMove)}
+        </p>
 
         <div className="book-stage" ref={stageRef}>
           <BookSpread
@@ -312,6 +336,8 @@ function App() {
       {selectedPhoto && (
         <PhotoOverlay
           photo={selectedPhoto}
+          position={selectedPosition}
+          onMove={moveSelectedPhoto}
           caption={entries[selectedPhoto.id]}
           editedCaption={edits[selectedPhoto.id]}
           onSaveEdit={(text) => saveEdit(selectedPhoto.id, text)}

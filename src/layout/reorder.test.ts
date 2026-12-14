@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { reorder } from './reorder';
+import { neighbourIndex, reorder } from './reorder';
 
 const photos = ['a', 'b', 'c', 'd'];
 
@@ -59,5 +59,36 @@ describe('reorder', () => {
 
     expect(a).toBe(second);
     expect(b).toBe(first);
+  });
+});
+
+describe('neighbourIndex', () => {
+  it('steps one place earlier', () => {
+    expect(neighbourIndex(2, -1, 4)).toBe(1);
+  });
+
+  it('steps one place later', () => {
+    expect(neighbourIndex(2, 1, 4)).toBe(3);
+  });
+
+  it('has nothing before the first place', () => {
+    expect(neighbourIndex(0, -1, 4)).toBeNull();
+  });
+
+  it('has nothing after the last place', () => {
+    expect(neighbourIndex(3, 1, 4)).toBeNull();
+  });
+
+  it('has no neighbours when there is only one place', () => {
+    expect(neighbourIndex(0, -1, 1)).toBeNull();
+    expect(neighbourIndex(0, 1, 1)).toBeNull();
+  });
+
+  it.each([
+    ['a negative index', -1],
+    ['an index past the end', 4],
+    ['a fractional index', 1.5],
+  ])('has no neighbour for %s', (_, index) => {
+    expect(neighbourIndex(index, 1, 4)).toBeNull();
   });
 });

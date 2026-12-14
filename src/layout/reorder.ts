@@ -11,3 +11,9 @@ export function reorder<T>(photos: readonly T[], fromIndex: number, toIndex: num
   result[toIndex] = photos[fromIndex];
   return result;
 }
+
+export function neighbourIndex(index: number, step: -1 | 1, count: number): number | null {
+  const neighbour = index + step;
+  const isValid = Number.isInteger(index) && index >= 0 && index < count;
+  return isValid && neighbour >= 0 && neighbour < count ? neighbour : null;
+}

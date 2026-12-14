@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent, PointerEvent } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent, PointerEvent } from 'react';
 import type { Box } from './layout/calculateLayout';
 import { captionPlacement } from './layout/captionPlacement';
 import { drawCaption } from './drawCaption';
@@ -13,9 +13,11 @@ import type { PaperInk } from './paperInk';
 import type { PageStyle } from './pageStyle';
 import { prefersReducedMotion } from './prefersReducedMotion';
 import { photoButtonLabel } from './pageDescription';
+import { neighbourIndex } from './layout/reorder';
 
 type LaidOutPhoto = PhotoPlacement & { captionBox: Box; maxLines: number };
 type Point = { x: number; y: number };
+type MoveStep = -1 | 1;
 export type FoldSide = 'left' | 'right' | 'none';
 
 type PageCanvasProps = {
@@ -50,6 +52,8 @@ const DRAGGED_PHOTO_OPACITY = 0.8;
 const DRAG_THRESHOLD = 4;
 const SHIMMER_PERIOD_MS = 1400;
 const LOADING_CAPTION: PageCaption = { status: 'loading' };
+const MOVE_STEP_BY_KEY: Record<string, MoveStep> = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
+const MOVE_SHORTCUTS: Record<MoveStep, string> = { [-1]: 'Alt+ArrowLeft Alt+ArrowUp', 1: 'Alt+ArrowRight Alt+ArrowDown' };
 
 function layOutWithCaptions(placements: PhotoPlacement[]): LaidOutPhoto[] {
   return placements.map((cell) => {
@@ -178,6 +182,28 @@ function percentOf(value: number, total: number): string {
   return `${(value / total) * 100}%`;
 }
 
+function moveStepFor(event: ReactKeyboardEvent): MoveStep | null {
+  if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+    return null;
+  }
+  return MOVE_STEP_BY_KEY[event.key] ?? null;
+}
+
+function MoveArrow({ step }: { step: MoveStep }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path
+        d={step === -1 ? 'M19 12H5m6-6-6 6 6 6' : 'M5 12h14m-6-6 6 6-6 6'}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 function boxPosition(box: Box, pageWidth: number, pageHeight: number) {
   return {
     position: 'absolute',
@@ -211,6 +237,9 @@ function PageCanvas({
   const [drag, setDrag] = useState<DragState | null>(null);
   const [hoveredCaptionIndex, setHoveredCaptionIndex] = useState<number | null>(null);
   const [focusedPhotoIndex, setFocusedPhotoIndex] = useState<number | null>(null);
+  const [dismissedTooltipIndex, setDismissedTooltipIndex] = useState<number | null>(null);
+  const tooltipRef = useRef<HTMLDivElement>(null);
+  const [hoveredPhotoIndex, setHoveredPhotoIndex] = useState<number | null>(null);
   const laidOut = useMemo(() => layOutWithCaptions(placements), [placements]);
   const captionHitBoxes = useMemo(
     () => laidOut.map(({ id, captionBox }) => ({ id, ...captionBox })),
@@ -247,7 +276,12 @@ function PageCanvas({
   const handlePointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
     const pointer = toPagePoint(event, pageWidth, pageHeight);
     if (!drag) {
-      setHoveredCaptionIndex(findPhotoAtPoint(captionHitBoxes, pointer.x, pointer.y));
+      const captionIndex = findPhotoAtPoint(captionHitBoxes, pointer.x, pointer.y);
+      if (captionIndex !== hoveredCaptionIndex) {
+        setHoveredCaptionIndex(captionIndex);
+        setDismissedTooltipIndex(null);
+      }
+      setHoveredPhotoIndex(findPhotoAtPoint(laidOut, pointer.x, pointer.y));
       return;
     }
     setDrag({
@@ -271,10 +305,44 @@ function PageCanvas({
   };
 
   const cancelDrag = () => setDrag(null);
+
+  // Focus stays on the moved photo's control without help: React restores it after reordering the DOM.
+  const movePhoto = (index: number, step: MoveStep) => {
+    const target = neighbourIndex(index, step, laidOut.length);
+    if (target !== null) {
+      onReorder(index, target);
+    }
+  };
+
+  const moveWithAltArrows = (index: number) => (event: ReactKeyboardEvent) => {
+    const step = moveStepFor(event);
+    if (step !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      movePhoto(index, step);
+    }
+  };
   const isDragging = drag !== null;
-  const tooltipIndex = isDragging ? null : (hoveredCaptionIndex ?? focusedPhotoIndex);
+  const wantedTooltipIndex = isDragging ? null : (hoveredCaptionIndex ?? focusedPhotoIndex);
+  const tooltipIndex = wantedTooltipIndex === dismissedTooltipIndex ? null : wantedTooltipIndex;
   const tooltipPhoto = tooltipIndex === null ? undefined : laidOut[tooltipIndex];
   const tooltipCaption = tooltipPhoto && tooltipPhoto.maxLines > 0 ? captionOf(captions, tooltipPhoto.id) : null;
+
+  useEffect(() => {
+    if (tooltipIndex === null) {
+      return;
+    }
+    const dismissOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setDismissedTooltipIndex(tooltipIndex);
+      }
+    };
+    window.addEventListener('keydown', dismissOnEscape);
+    return () => window.removeEventListener('keydown', dismissOnEscape);
+  }, [tooltipIndex]);
+
+  const isOnTooltip = (target: EventTarget | null) =>
+    target instanceof Node && (tooltipRef.current?.contains(target) ?? false);
 
   useEffect(() => {
     if (!isDragging) {
@@ -324,7 +392,12 @@ function PageCanvas({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={cancelDrag}
-        onPointerLeave={() => setHoveredCaptionIndex(null)}
+        onPointerLeave={(event) => {
+          setHoveredPhotoIndex(null);
+          if (!isOnTooltip(event.relatedTarget)) {
+            setHoveredCaptionIndex(null);
+          }
+        }}
         style={{
           display: 'block',
           width: '100%',
@@ -336,23 +409,59 @@ function PageCanvas({
       />
       {laidOut.map((photo, index) => {
         const caption = captionOf(captions, photo.id);
+        const isHovered = !isDragging && hoveredPhotoIndex === index;
+        const renderMoveButton = (step: MoveStep) => {
+          const label = step === -1 ? 'Move earlier' : 'Move later';
+          return (
+            <button
+              type="button"
+              className="move-button"
+              aria-label={label}
+              title={label}
+              aria-disabled={neighbourIndex(index, step, laidOut.length) === null}
+              aria-keyshortcuts={MOVE_SHORTCUTS[step]}
+              onClick={() => movePhoto(index, step)}
+              onKeyDown={moveWithAltArrows(index)}
+            >
+              <MoveArrow step={step} />
+            </button>
+          );
+        };
         return (
-          <button
+          <div
             key={photo.id}
-            type="button"
-            className="hit-target"
-            ref={(element) => registerPhotoElement(photo.id, element)}
-            aria-label={photoButtonLabel(
-              index,
-              laidOut.length,
-              photo.status,
-              caption.status === 'done' ? caption.text : null,
-            )}
-            onClick={() => onSelect(index)}
-            onFocus={(event) => setFocusedPhotoIndex(event.currentTarget.matches(':focus-visible') ? index : null)}
-            onBlur={() => setFocusedPhotoIndex(null)}
+            className={`photo-slot${isHovered ? ' is-hovered' : ''}`}
             style={boxPosition(photo, pageWidth, pageHeight)}
-          />
+          >
+            <button
+              type="button"
+              className="hit-target"
+              ref={(element) => registerPhotoElement(photo.id, element)}
+              aria-label={photoButtonLabel(
+                index,
+                laidOut.length,
+                photo.status,
+                caption.status === 'done' ? caption.text : null,
+              )}
+              aria-keyshortcuts={laidOut.length > 1 ? `${MOVE_SHORTCUTS[-1]} ${MOVE_SHORTCUTS[1]}` : undefined}
+              onClick={() => onSelect(index)}
+              onKeyDown={moveWithAltArrows(index)}
+              onFocus={(event) => {
+                setFocusedPhotoIndex(event.currentTarget.matches(':focus-visible') ? index : null);
+                setDismissedTooltipIndex(null);
+              }}
+              onBlur={() => {
+                setFocusedPhotoIndex(null);
+                setDismissedTooltipIndex(null);
+              }}
+            />
+            {laidOut.length > 1 && (
+              <div className="move-controls">
+                {renderMoveButton(-1)}
+                {renderMoveButton(1)}
+              </div>
+            )}
+          </div>
         );
       })}
       {laidOut
@@ -369,7 +478,14 @@ function PageCanvas({
         ))}
       {tooltipPhoto && tooltipCaption?.status === 'done' && (
         <div
+          ref={tooltipRef}
           className="caption-tooltip"
+          onClick={() => tooltipIndex !== null && onSelect(tooltipIndex)}
+          onPointerLeave={(event) => {
+            if (event.relatedTarget !== canvasRef.current) {
+              setHoveredCaptionIndex(null);
+            }
+          }}
           aria-hidden="true"
           style={{
             left: `${(tooltipPhoto.captionBox.x / pageWidth) * 100}%`,

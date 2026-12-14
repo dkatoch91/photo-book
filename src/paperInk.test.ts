@@ -44,4 +44,32 @@ describe('paperInk', () => {
   it('falls back to dark ink for an unreadable colour', () => {
     expect(paperInk('not a colour')).toBe(LIGHT_PAPER_INK);
   });
+
+  it.each(['#6e6e6e', '#777777', '#808080', '#8a8a8a', '#7a6f8f', '#3f8f8f'])(
+    'puts a plate behind captions on mid-tone %s paper, where neither ink reaches 4.5:1',
+    (paper) => {
+      const ink = paperInk(paper);
+      expect(contrastRatio(LIGHT_PAPER_INK.caption, paper)).toBeLessThan(AA_TEXT);
+      expect(contrastRatio(DARK_PAPER_INK.caption, paper)).toBeLessThan(AA_TEXT);
+      expect(ink.plate).toEqual(expect.any(String));
+      expect(contrastRatio(ink.caption, ink.plate ?? paper)).toBeGreaterThanOrEqual(AA_TEXT);
+    },
+  );
+
+  it.each([...LIGHT_PAPERS, ...DARK_PAPERS])('needs no plate on $name paper', ({ value }) => {
+    expect(paperInk(value).plate).toBeNull();
+  });
+
+  it('keeps captions at 4.5:1 and the retry icon at 3:1 on every grey, with or without a plate', () => {
+    const greys = Array.from({ length: 256 }, (_, level) => `#${level.toString(16).padStart(2, '0').repeat(3)}`);
+    const tooFaint = greys.filter((paper) => {
+      const ink = paperInk(paper);
+      const behindText = ink.plate ?? paper;
+      return (
+        (contrastRatio(ink.caption, behindText) ?? 0) < AA_TEXT || (contrastRatio(ink.retry, behindText) ?? 0) < 3
+      );
+    });
+    expect(tooFaint).toEqual([]);
+  });
 });
+

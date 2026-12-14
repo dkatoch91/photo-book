@@ -9,9 +9,15 @@ import type { Rect } from './layout/flipTransform';
 import { prefersReducedMotion } from './prefersReducedMotion';
 import type { PhotoSource } from './photos/bookPhotos';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { neighbourIndex } from './layout/reorder';
+import { positionOnPage } from './announcements';
+
+export type PagePosition = { index: number; count: number };
 
 type PhotoOverlayProps = {
   photo: PhotoSource;
+  position: PagePosition | null;
+  onMove: (step: -1 | 1) => void;
   caption: CaptionEntry | undefined;
   editedCaption: string | undefined;
   onSaveEdit: (text: string) => void;
@@ -64,6 +70,8 @@ function toneLabel(tone: Tone): string {
 
 function PhotoOverlay({
   photo,
+  position,
+  onMove,
   caption,
   editedCaption,
   onSaveEdit,
@@ -218,6 +226,22 @@ function PhotoOverlay({
             {editedCaption ?? captionText(caption)}
             {editedCaption && <span style={{ marginLeft: 8, fontSize: 12, opacity: 0.7 }}>(edited)</span>}
           </p>
+        )}
+        {position && position.count > 1 && (
+          <div className="overlay-move">
+            {([-1, 1] as const).map((step) => (
+              <button
+                key={step}
+                type="button"
+                aria-disabled={neighbourIndex(position.index, step, position.count) === null}
+                onClick={() => neighbourIndex(position.index, step, position.count) !== null && onMove(step)}
+                style={{ order: step }}
+              >
+                {step === -1 ? 'Move earlier' : 'Move later'}
+              </button>
+            ))}
+            <p aria-live="polite">{positionOnPage(position.index, position.count)}</p>
+          </div>
         )}
         <p style={{ margin: 0, fontSize: 14, opacity: 0.8 }}>
           <a href={pexelsPageUrl(photo.id)} target="_blank" rel="noopener noreferrer" style={{ color: 'inherit' }}>
